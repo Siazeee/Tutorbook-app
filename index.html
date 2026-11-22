@@ -327,7 +327,7 @@ select.input{background-image:linear-gradient(45deg,transparent 50%,var(--ink-3)
 const KEY = 'tutorbook.v1';
 const DEFAULT = () => ({
   v:1,
-  settings:{ tutorName:'', signOff:'', country:'65', currency:'S$', tone:'report', engine:'compose', llmModel:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', onboarded:false, autoLevel:true, levelYear:0, trialOn:true, trialMode:'free', trialRate:'', agencyOn:true, commPayer:'agency', hideInstall:false },
+  settings:{ tutorName:'', signOff:'', country:'65', currency:'S$', tone:'report', engine:'compose', llmModel:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', onboarded:false, updateReminders:true, openUpdateAfter:true, autoLevel:true, levelYear:0, trialOn:true, trialMode:'free', trialRate:'', agencyOn:true, commPayer:'agency', hideInstall:false },
   students:[], lessons:[], payments:[]
 });
 let S;
@@ -534,9 +534,11 @@ function renderTabs(){
 function render(){ renderTabs(); $('#main').innerHTML = SCREENS[view.tab](); }
 
 /* ---------- Building blocks ---------- */
+const wantsUpdates = sid => S.settings.updateReminders!==false && stu(sid)?.updates!==false;
+const needsUpdate = (l, sid) => l.status==='done' && !!stu(sid) && wantsUpdates(sid) && !(l.sent||{})[sid] && (l.attendance||{})[sid]!=='absent';
 function statusPills(l){
   const p=[];
-  if(l.status==='done'){ const uns=l.studentIds.filter(id=>!(l.sent||{})[id] && (l.attendance||{})[id]!=='absent').length; p.push(uns?`<span class="pill brand">${I.send} Update to send</span>`:`<span class="pill mint">${I.check} Done</span>`); }
+  if(l.status==='done'){ const uns=l.studentIds.filter(id=>needsUpdate(l,id)).length; p.push(uns?`<span class="pill brand">${I.send} Update to send</span>`:`<span class="pill mint">${I.check} Done</span>`); }
   else if(l.status==='cancelled') p.push('<span class="pill coral">Cancelled</span>');
   else if(isPast(l)) p.push('<span class="pill amber">Add notes</span>');
   if(l.origDate && l.status!=='cancelled') p.push(`<span class="pill brand">Moved from ${fmtDate(l.origDate)}</span>`);
@@ -597,8 +599,8 @@ SCREENS.home = () => {
     todo.push(`<button class="row" data-act="payStudent" data-id="${s.id}" data-m="${m}"><span class="ic ${f.key==='overdue'?'coral':'amber'}">${I.money}</span><div class="grow"><div class="t">${esc(s.name)}: ${money(f.due-f.paid)}</div><div class="d">${MON[+m.slice(5)-1]} fees, ${f.key==='overdue'?`overdue since ${pd(f.dueDate).getDate()} ${MON[pd(f.dueDate).getMonth()]}`:f.days===0?'due today':f.days===1?'due tomorrow':`due ${pd(f.dueDate).getDate()} ${MON[pd(f.dueDate).getMonth()]}`}</div></div><span class="cta" style="${f.key==='overdue'?'background:var(--coral-soft);color:var(--coral)':'background:var(--amber-soft);color:var(--amber)'}">Collect</span></button>`); }));
   S.lessons.filter(l=>l.status==='scheduled' && isPast(l) && daysBetween(l.date,t)<=21).sort(sortL).reverse().slice(0,5).forEach(l=>
     todo.push(`<button class="row" data-act="openLesson" data-id="${l.id}"><span class="ic amber">${I.note}</span><div class="grow"><div class="t">${esc(lessonTitle(l))}</div><div class="d">${esc(fmtDate(l.date))}, ${fmtTime(l.start)}: attendance and notes missing</div></div><span class="cta">Add notes</span></button>`));
-  S.lessons.filter(l=>l.status==='done' && daysBetween(l.date,t)<=10).sort(sortL).reverse().forEach(l=>l.studentIds.forEach(id=>{ const s=stu(id); if(!s || (l.sent||{})[id] || (l.attendance||{})[id]==='absent' || todo.length>=8) return;
-    todo.push(`<button class="row" data-act="compose" data-id="${l.id}" data-sid="${id}"><span class="ic mint">${I.wa}</span><div class="grow"><div class="t">Update ${esc(s.parentName||'parent')}</div><div class="d">${esc(s.name)}, lesson on ${esc(fmtDate(l.date))}</div></div><span class="cta wa">Write</span></button>`); }));
+  S.lessons.filter(l=>l.status==='done' && daysBetween(l.date,t)<=10).sort(sortL).reverse().forEach(l=>l.studentIds.forEach(id=>{ const s=stu(id); if(!needsUpdate(l,id) || todo.length>=8) return;
+    todo.push(`<div class="row"><button style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left" data-act="compose" data-id="${l.id}" data-sid="${id}"><span class="ic mint">${I.wa}</span><div class="grow" style="min-width:0"><div class="t">Update ${esc(s.parentName||'parent')}</div><div class="d">${esc(s.name)}, lesson on ${esc(fmtDate(l.date))}</div></div></button><button class="cta" style="background:transparent;color:var(--ink-3);border-color:var(--line-2)" data-act="skipUpdate" data-id="${l.id}" data-sid="${id}" aria-label="Skip this update">Skip</button><button class="cta wa" data-act="compose" data-id="${l.id}" data-sid="${id}">Write</button></div>`); }));
   if(todo.length) h += `<div class="sec"><h2>To do</h2><span class="pill amber">${todo.length}</span></div><div class="card">${todo.join('')}</div>`;
 
   const ex = upcomingExams(null,t,60);
@@ -677,6 +679,8 @@ SCREENS.settings = () => {
     <label class="field"><span>Sign-off (optional)</span><input class="input" data-set="signOff" value="${esc(st.signOff)}" placeholder="e.g. Warm regards, Teacher Nyx"></label>
     <div class="grid2"><label class="field"><span>Country code</span><input class="input" data-set="country" inputmode="numeric" value="${esc(st.country)}"></label><label class="field"><span>Currency</span><input class="input" data-set="currency" value="${esc(st.currency)}"></label></div></div>
   <div class="form-card"><div class="fc-title">${I.wa} Parent updates</div>
+    <button class="set-row" style="width:100%;padding:4px 4px 12px" data-act="toggleSet" data-id="updateReminders"><div style="flex:1;text-align:left"><b>Remind me to send updates</b><div class="muted small">Unsent updates appear in To do</div></div><span class="pill ${st.updateReminders!==false?'mint':''}">${st.updateReminders!==false?'On':'Off'}</span></button>
+    <button class="set-row" style="width:100%;padding:4px 4px 12px" data-act="toggleSet" data-id="openUpdateAfter"><div style="flex:1;text-align:left"><b>Open the update after a lesson</b><div class="muted small">When you tap Complete lesson</div></div><span class="pill ${st.openUpdateAfter!==false?'mint':''}">${st.openUpdateAfter!==false?'On':'Off'}</span></button>
     <label class="field"><span>Default style</span><select class="input" data-set="tone"><option value="report" ${st.tone==='report'?'selected':''}>Progress report</option><option value="warm" ${st.tone==='warm'?'selected':''}>Warm and friendly</option><option value="pro" ${st.tone==='pro'?'selected':''}>Formal</option><option value="brief" ${st.tone==='brief'?'selected':''}>Short summary</option></select></label>
     <label class="field"><span>AI writing</span><select class="input" data-set="aiProvider">${[['none','Off: built-in wording (offline)'],['claude','Claude by Anthropic (best writing)'],['gemini','Google Gemini (free tier available)'],['webllm','On-device model (experimental)']].map(([v,lab])=>`<option value="${v}" ${aiProvider()===v?'selected':''}>${lab}</option>`).join('')}</select></label>
     ${aiProvider()==='claude'||aiProvider()==='gemini' ? (()=>{ const p=aiProvider(); return `
@@ -713,7 +717,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 1.6, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 1.7, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -788,9 +792,10 @@ function lessonSheet(id){
         <label class="field"><span>Plan for the next lesson</span><textarea class="input" rows="2" data-bind="${l.id}.next" placeholder="e.g. Continue testing 3x and 4x tables">${esc(l.next)}</textarea></label>
         <label class="field"><span>Looking ahead <small class="muted">(carries over)</small></span><textarea class="input" rows="2" data-bind="${l.id}.ahead" placeholder="e.g. Fractions after Multiplication and Division">${esc(l.ahead)}</textarea></label>
         <label class="field"><span>Private remarks <small class="muted">(e.g. exam, payment, reschedule)</small></span><textarea class="input" rows="2" data-bind="${l.id}.remarks" placeholder="Only shared if you choose to include it">${esc(l.remarks)}</textarea></label></div>`;
-      const sentAll = stus.length && stus.every(s=>(l.sent||{})[s.id] || att[s.id]==='absent');
-      h += `<div class="step"><span class="num ${sentAll&&l.status==='done'?'done':''}">${sentAll&&l.status==='done'?'✓':'3'}</span><h3>Parent update</h3></div><div class="card">${stus.map(s=>{const sent=(l.sent||{})[s.id]; return `<button class="row" data-act="compose" data-id="${l.id}" data-sid="${s.id}"><span class="ic mint">${I.wa}</span><div class="grow"><div class="t">${esc(s.parentName||'Parent')} <span class="muted" style="font-weight:500">(${esc(firstName(s.name))})</span></div><div class="d">${s.parentPhone?esc(s.parentPhone):'No WhatsApp number saved'}</div></div>${sent?`<span class="pill mint">${I.check} Sent</span>`:`<span class="cta wa">Write</span>`}</button>`;}).join('')}</div>`;
-      foot = l.status!=='done' ? `<button class="btn mint block" data-act="complete" data-id="${l.id}">${I.check} Complete lesson${stus.length===1?' and write update':''}</button>`
+      const sentAll = stus.length && stus.every(s=>!needsUpdate({...l,status:'done'}, s.id));
+      h += `<div class="step"><span class="num ${sentAll&&l.status==='done'?'done':''}">${sentAll&&l.status==='done'?'✓':'3'}</span><h3>Parent update</h3></div><div class="card">${stus.map(s=>{const sent=(l.sent||{})[s.id]; return `<button class="row" data-act="compose" data-id="${l.id}" data-sid="${s.id}"><span class="ic mint">${I.wa}</span><div class="grow"><div class="t">${esc(s.parentName||'Parent')} <span class="muted" style="font-weight:500">(${esc(firstName(s.name))})</span></div><div class="d">${s.parentPhone?esc(s.parentPhone):'No WhatsApp number saved'}</div></div>${sent==='skipped'?`<span class="pill">Skipped</span>`:sent?`<span class="pill mint">${I.check} Sent</span>`:!wantsUpdates(s.id)?`<span class="pill">Optional</span>`:`<span class="cta wa">Write</span>`}</button>`;}).join('')}</div>
+      ${stus.some(s=>needsUpdate({...l,status:'done'},s.id))?`<button class="textlink" style="color:var(--ink-3);margin-top:8px" data-act="skipUpdate" data-id="${l.id}">No update needed for this lesson</button>`:stus.some(s=>(l.sent||{})[s.id]==='skipped')?`<button class="textlink" style="color:var(--ink-3);margin-top:8px" data-act="unskipUpdate" data-id="${l.id}">Undo skip</button>`:''}`;
+      foot = l.status!=='done' ? `<button class="btn mint block" data-act="complete" data-id="${l.id}">${I.check} Complete lesson${stus.length===1&&wantsUpdates(stus[0].id)&&S.settings.openUpdateAfter!==false?' and write update':''}</button>`
                                : `<div class="btns"><button class="btn ghost" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo} Not completed</button>${stus.length===1?`<button class="btn wa" data-act="compose" data-id="${l.id}" data-sid="${stus[0].id}">${I.wa} Parent update</button>`:''}</div>`;
     }
     h += `<button class="textlink" data-act="deleteLesson" data-id="${l.id}">Delete lesson</button>`;
@@ -888,7 +893,8 @@ function studentForm(id){
       <label class="field"><span>Usual location</span><input class="input" name="location" value="${esc(v.location)}" placeholder="e.g. Tampines home, Online"></label></div>
     <div class="form-card"><div class="fc-title">${I.wa} Parent</div>
       <label class="field"><span>How you address them</span><input class="input" name="parentName" value="${esc(v.parentName)}" placeholder="e.g. Mdm Siti"></label>
-      <label class="field"><span>WhatsApp number</span><input class="input" type="tel" name="parentPhone" value="${esc(v.parentPhone)}" placeholder="9123 4567"></label></div>
+      <label class="field"><span>WhatsApp number</span><input class="input" type="tel" name="parentPhone" value="${esc(v.parentPhone)}" placeholder="9123 4567"></label>
+      <label class="chip" style="margin-bottom:14px"><input type="checkbox" name="updates" ${v.updates!==false?'checked':''}>Remind me to send this parent lesson updates</label></div>
     ${S.settings.agencyOn!==false?`<div class="form-card"><div class="fc-title">${I.users} How they found you</div>
       <div class="chips" style="margin-bottom:12px"><label class="chip"><input type="radio" name="source" value="direct" ${v.source!=='agency'?'checked':''}>Directly</label><label class="chip"><input type="radio" name="source" value="agency" ${v.source==='agency'?'checked':''}>Through an agency</label></div>
       <div id="agencyBox" ${v.source!=='agency'?'hidden':''}><div class="grid2"><label class="field"><span>Agency name</span><input class="input" name="agency" value="${esc(v.agency||'')}" placeholder="Optional"></label>
@@ -917,6 +923,7 @@ function studentForm(id){
   sf.addEventListener('input', hint); sf.addEventListener('change', hint); hint();
   sf.addEventListener('submit', e=>{ e.preventDefault(); const fd=new FormData(e.target);
     const d = { pay: { type: fd.get('payType')||'day', day: Math.min(31,Math.max(1,+fd.get('payDay')||1)), when: fd.get('payWhen')||'same' } }; ['name','level','subject','school','location','parentName','parentPhone','rateType'].forEach(k=>d[k]=(fd.get(k)||'').trim()); d.rate = fd.get('rate')===''?'':+fd.get('rate');
+    d.updates = !!fd.get('updates');
     if(fd.has('source')){ d.source=fd.get('source'); d.agency=(fd.get('agency')||'').trim(); d.commLessons=fd.get('commLessons')===''?0:Math.max(0,Math.floor(+fd.get('commLessons')||0)); }
     if(s){ d.active = !!fd.get('active'); Object.assign(s,d); toast('Student saved'); }
     else { S.students.push({id:uid(), ...d, active:true, learning:'', notes:'', exams:[]}); toast(`${d.name} added`); }
@@ -1341,7 +1348,9 @@ const ACT = {
   waBlank: d => { const s=stu(d.id); openWA(s.parentPhone, s.parentName?`Hi ${s.parentName}, `:'Hi, '); },
   att: d => { const l=lessonById(d.id); l.attendance=l.attendance||{}; l.attendance[d.sid] = l.attendance[d.sid]===d.v ? undefined : d.v; save(); refresh(); },
   complete: d => { const l=lessonById(d.id); l.studentIds.forEach(id=>{ if(!l.attendance?.[id]) (l.attendance=l.attendance||{})[id]='present'; }); l.status='done'; save(); refresh();
-    if(l.studentIds.length===1 && stu(l.studentIds[0]) && l.attendance[l.studentIds[0]]!=='absent') composeSheet(l.id, l.studentIds[0]); else toast('Lesson completed'); },
+    if(l.studentIds.length===1 && needsUpdate(l, l.studentIds[0]) && S.settings.openUpdateAfter!==false) composeSheet(l.id, l.studentIds[0]); else toast('Lesson completed'); },
+  skipUpdate: d => { const l=lessonById(d.id); l.sent=l.sent||{}; (d.sid?[d.sid]:l.studentIds).forEach(id=>{ if(!l.sent[id]) l.sent[id]='skipped'; }); save(); refresh(); toast('Update skipped'); },
+  unskipUpdate: d => { const l=lessonById(d.id); Object.keys(l.sent||{}).forEach(id=>{ if(l.sent[id]==='skipped') delete l.sent[id]; }); save(); refresh(); },
   setStatus: async d => { const l=lessonById(d.id); if(d.v==='cancelled' && !(await ask('Cancel this lesson? It stays in your calendar, crossed out, and isn’t charged.','Cancel lesson','danger'))) return; l.status=d.v; save(); refresh(); toast(d.v==='cancelled'?'Lesson cancelled':'Lesson updated'); },
   deleteLesson: async d => { const l=lessonById(d.id); const later = l.seriesId ? S.lessons.filter(x=>x.seriesId===l.seriesId && x.date>l.date && x.status==='scheduled').length : 0;
     if(later){ const c = await choose(`Delete this lesson? It’s part of a weekly series with ${later} more lesson${later>1?'s':''} after it.`, [{label:'Delete only this lesson',cls:'danger'},{label:'Delete this and later lessons',cls:'danger'}]); if(c<0) return;
