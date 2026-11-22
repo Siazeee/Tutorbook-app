@@ -1135,17 +1135,21 @@ function compose(lesson, sid, o){
 /* On-device LLM (WebLLM, optional) */
 const llm = { engine:null, loading:false, status:'', progress:0 };
 async function loadLLM(){
-  if(llm.engine || llm.loading) return llm.engine;
+  if(llm.engine && llm.model===S.settings.llmModel) return llm.engine;
+  if(llm.promise) return llm.promise;
   if(!navigator.gpu) throw new Error('WebGPU is not available on this browser.');
-  llm.loading = true; llm.status='Loading AI runtime…'; updLLMUi();
-  try{
+  if(llm.engine) resetLLM();
+  llm.loading = true; llm.status='Loading the on-device model…'; updLLMUi();
+  llm.promise = (async()=>{
     const webllm = await import('https://esm.run/@mlc-ai/web-llm');
-    llm.engine = await webllm.CreateMLCEngine(S.settings.llmModel, { initProgressCallback: r => { llm.status = r.text; llm.progress = r.progress||0; updLLMUi(); } });
-    llm.status = 'Model ready. It now works offline.'; llm.progress = 1;
-  } catch(e){ llm.status = 'Could not load the model: '+(e.message||e)+'. The built-in writer will be used instead.'; throw e; }
-  finally{ llm.loading=false; updLLMUi(); }
-  return llm.engine;
+    const eng = await webllm.CreateMLCEngine(S.settings.llmModel, { initProgressCallback: r => { llm.status = r.text; llm.progress = r.progress||0; updLLMUi(); } });
+    llm.engine = eng; llm.model = S.settings.llmModel; llm.status = 'Model ready. It now works offline.'; llm.progress = 1; return eng;
+  })();
+  try{ return await llm.promise; }
+  catch(e){ llm.engine=null; llm.model=null; llm.status = 'Could not load the model: '+(e.message||e)+'. Try a smaller model, or the built-in wording is used.'; throw e; }
+  finally{ llm.promise=null; llm.loading=false; updLLMUi(); }
 }
+function resetLLM(){ const e=llm.engine; llm.engine=null; llm.model=null; try{ const u=e?.unload?.(); if(u&&u.catch) u.catch(()=>{}); }catch(_){} }
 function updLLMUi(){ const st=$('#llmStatus'), b=$('#llmBar'), c=$('#composeStatus'); if(st) st.textContent=llm.status; if(b) b.style.width=(llm.progress*100)+'%'; if(c) c.textContent=llm.status; }
 /* ---------- AI writing: Claude, Gemini or on-device ---------- */
 const AI_DEFAULT_MODEL = { claude:'claude-haiku-5-5', gemini:'gemini-flash-latest' };
@@ -1169,9 +1173,18 @@ async function aiComplete(system, user, opts={}){
     return (j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
   }
   if(p==='webllm'){
-    const eng = await loadLLM();
-    const r = await eng.chat.completions.create({ messages:[{role:'system',content:system},{role:'user',content:user}], temperature:0.3, max_tokens: opts.max||900 });
-    return (r.choices?.[0]?.message?.content||'').trim();
+    for(let attempt=0; ; attempt++){
+      try{
+        const eng = await loadLLM();
+        const r = await eng.chat.completions.create({ messages:[{role:'system',content:system},{role:'user',content:user}], temperature:0.3, max_tokens: opts.max||900 });
+        return (r.choices?.[0]?.message?.content||'').trim();
+      }catch(e){
+        const m = String(e?.message||e);
+        if(attempt===0 && /disposed|device (was )?lost|destroyed|GPUDevice|not loaded|reload/i.test(m)){ resetLLM(); llm.status='Restarting the on-device model…'; updLLMUi(); continue; }
+        if(/disposed|lost|destroyed|memory|GPU/i.test(m)) throw new Error('the on-device model stopped, which can happen when the phone is low on memory. Try again, or pick a smaller model in Settings');
+        throw e;
+      }
+    }
   }
   throw new Error('AI writing is off. Choose a provider in Settings.');
 }
