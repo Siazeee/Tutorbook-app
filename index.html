@@ -313,6 +313,14 @@ select.input{background-image:linear-gradient(45deg,transparent 50%,var(--ink-3)
 .progress{height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:8px}
 .progress i{display:block;height:100%;background:var(--gold);width:0;transition:width .3s}
 .hero,.s-hero,.card,.lcard,.wa-frame,.exam{overflow:clip}
+.dict-wrap{position:relative}
+.dict-wrap textarea.input{padding-right:52px}
+.mic{position:absolute;right:8px;top:8px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--gold-soft);color:var(--gold);border:1px solid var(--gold-line)}
+.mic svg{width:19px;height:19px}
+.mic.on{background:var(--coral);color:#fff;border-color:transparent;animation:micPulse 1.4s ease-out infinite}
+@keyframes micPulse{0%{box-shadow:0 0 0 0 rgba(238,125,125,.55)}100%{box-shadow:0 0 0 14px rgba(238,125,125,0)}}
+@media (prefers-reduced-motion: reduce){.mic.on{animation:none}}
+.dict-live{margin:6px 4px 0;color:var(--coral);font-size:13px}
 </style>
 </head>
 <body>
@@ -327,7 +335,7 @@ select.input{background-image:linear-gradient(45deg,transparent 50%,var(--ink-3)
 const KEY = 'tutorbook.v1';
 const DEFAULT = () => ({
   v:1,
-  settings:{ tutorName:'', signOff:'', country:'65', currency:'S$', tone:'report', engine:'compose', llmModel:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', onboarded:false, updateReminders:true, openUpdateAfter:true, autoLevel:true, levelYear:0, trialOn:true, trialMode:'free', trialRate:'', agencyOn:true, commPayer:'agency', hideInstall:false },
+  settings:{ tutorName:'', signOff:'', country:'65', currency:'S$', tone:'report', engine:'compose', llmModel:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', onboarded:false, dictLang:'en-SG', updateReminders:true, openUpdateAfter:true, autoLevel:true, levelYear:0, trialOn:true, trialMode:'free', trialRate:'', agencyOn:true, commPayer:'agency', hideInstall:false },
   students:[], lessons:[], payments:[]
 });
 let S;
@@ -518,6 +526,7 @@ const I = {
   copy: sv('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0014.5 4h-9A1.5 1.5 0 004 5.5v9A1.5 1.5 0 005.5 16H8"/>'),
   redo: sv('<path d="M20 12a8 8 0 11-2.3-5.7L20 8.5"/><path d="M20 3.5v5h-5"/>'),
   book: sv('<path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5z"/><path d="M4 20.5A2.5 2.5 0 006.5 23H20v-5"/>'),
+  mic: sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/>'),
   spark: sv('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'),
   download: sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'), upload: sv('<path d="M12 20V9M7 13.5l5-5 5 5M5 4h14"/>'),
   trash: sv('<path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l1 13h9l1-13M9.5 7V4h5v3"/>'),
@@ -699,6 +708,9 @@ SCREENS.settings = () => {
       <div id="llmStatus" class="hint" style="margin:8px 4px 0">${esc(llm.status||'')}</div><div class="progress"><i id="llmBar" style="width:${(llm.progress||0)*100}%"></i></div><div style="height:12px"></div>`:''}
     ${aiProvider()==='none'?`<p class="hint">Turn on AI writing for smooth, natural sentences. Without it, Tutorbook tidies your notes with fixed rules.</p>`:''}
   </div>
+  <div class="form-card"><div class="fc-title">${I.mic} Dictation</div>
+    <p class="hint" style="margin:-6px 4px 12px">Tap the microphone in any notes box to speak instead of typing. Say “next point” to start a new line.${SpeechRec?'':' This browser doesn’t support it, so use the microphone on your keyboard instead.'}</p>
+    <label class="field"><span>Language you speak</span><select class="input" data-set="dictLang">${[['en-SG','English (Singapore)'],['en-GB','English (UK)'],['en-US','English (US)'],['zh-CN','中文 (Mandarin)'],['ms-MY','Bahasa Melayu'],['ta-IN','தமிழ் (Tamil)']].map(([v,l])=>`<option value="${v}" ${(st.dictLang||'en-SG')===v?'selected':''}>${l}</option>`).join('')}</select></label></div>
   <div class="form-card"><div class="fc-title">${I.money} Trial and agency lessons</div>
     <button class="set-row" style="width:100%;padding:4px 4px 12px" data-act="toggleSet" data-id="trialOn"><div style="flex:1;text-align:left"><b>Trial lessons</b><div class="muted small">Mark a lesson as a trial</div></div><span class="pill ${st.trialOn!==false?'mint':''}">${st.trialOn!==false?'On':'Off'}</span></button>
     ${st.trialOn!==false?`<label class="field"><span>Trial lessons are</span><select class="input" data-set="trialMode"><option value="free" ${st.trialMode==='free'?'selected':''}>Free</option><option value="rate" ${st.trialMode==='rate'?'selected':''}>Charged at a trial rate</option><option value="full" ${st.trialMode==='full'?'selected':''}>Charged at the student’s normal rate</option></select></label>
@@ -717,7 +729,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 1.7, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 1.8, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -739,10 +751,12 @@ function paintSheet(e){
   const sh = e.wrap.querySelector('.sheet'), body = sh.querySelector('.sh-body'), foot = sh.querySelector('.sh-foot'), sc = body.scrollTop;
   sh.classList.toggle('has-hero', !!r.hero);
   sh.querySelector('h3').textContent = typeof e.title==='function'? e.title() : (e.title||'');
-  body.innerHTML = r.html; body.scrollTop = sc;
+  if(dict && body.contains(dict.ta)) stopDictation();
+  body.innerHTML = r.html; body.scrollTop = sc; enhanceDictation(body);
   foot.hidden = !r.foot; foot.innerHTML = r.foot||'';
 }
 function closeSheet(){
+  stopDictation();
   const e = stack.pop(); if(!e) return;
   e.wrap.querySelector('.scrim').classList.remove('show'); e.wrap.querySelector('.sheet').classList.remove('show');
   setTimeout(()=>e.wrap.remove(), 320);
@@ -784,7 +798,7 @@ function lessonSheet(id){
     let foot = '';
     if(l.status!=='cancelled'){
       h += `<div class="step"><span class="num ${allMarked?'done':''}">${allMarked?'✓':'1'}</span><h3>Attendance</h3></div><div class="card">${stus.map(s=>{const a=att[s.id]; return `<div class="att">${avatar(s)}<div class="nm">${esc(s.name)}</div><div class="att-opts">${[['present','Present','p',I.check],['late','Late','l',I.late],['absent','Absent','a',I.absent]].map(([v,lab,k,ic])=>`<button class="att-b ${k} ${a===v?'on':''}" data-act="att" data-id="${l.id}" data-sid="${s.id}" data-v="${v}" aria-pressed="${a===v}">${ic}${lab}</button>`).join('')}</div></div>`;}).join('') || '<div class="soft-empty">No students on this lesson.</div>'}</div>`;
-      h += `<div class="step"><span class="num ${hasNotes?'done':''}">${hasNotes?'✓':'2'}</span><h3>Lesson notes</h3><span class="hint" style="margin:0">Quick notes are fine</span></div><p class="hint" style="margin:-2px 4px 10px">Write one point per line. Short forms like hw, qns and pg 34-36 are fine: the parent update turns them into full, professional sentences.</p>
+      h += `<div class="step"><span class="num ${hasNotes?'done':''}">${hasNotes?'✓':'2'}</span><h3>Lesson notes</h3><span class="hint" style="margin:0">Quick notes are fine</span></div><p class="hint" style="margin:-2px 4px 10px">Write one point per line. Short forms like hw, qns and pg 34-36 are fine: the parent update turns them into full, professional sentences. Or tap the microphone to speak instead of typing.</p>
         <div class="form-card">
         <label class="field"><span>Lesson summary</span><textarea class="input" rows="4" data-bind="${l.id}.covered" placeholder="Multiplication tables: completed the 3x and 4x tests with full marks&#10;Homework review: went through her corrections&#10;Model drawing: practised drawing models in class">${esc(l.covered)}</textarea></label>
         <label class="field"><span>Areas for improvement</span><textarea class="input" rows="2" data-bind="${l.id}.improve" placeholder="e.g. Draw a model for every problem sum">${esc(l.improve)}</textarea></label>
@@ -1319,6 +1333,51 @@ function checkNewYear(){
   if(S.settings.autoLevel!==false && y>S.settings.levelYear && !stack.some(e=>e.title==='New school year')) levelSheet(y);
 }
 
+/* ---------- Dictation (speech to text) ---------- */
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let dict = null;
+function enhanceDictation(root){
+  root.querySelectorAll('textarea[data-bind], textarea[data-sbind]').forEach(ta=>{
+    if(ta.parentElement.classList.contains('dict-wrap')) return;
+    const w=document.createElement('div'); w.className='dict-wrap'; ta.parentNode.insertBefore(w,ta); w.appendChild(ta);
+    w.insertAdjacentHTML('beforeend', `<button type="button" class="mic" data-act="dictate" aria-label="Dictate instead of typing" aria-pressed="false">${I.mic}</button><div class="dict-live" aria-live="polite" hidden></div>`);
+  });
+}
+function stopDictation(){ if(dict){ const d=dict; dict=null; try{ d.rec.stop(); }catch(e){} d.btn.classList.remove('on'); d.btn.setAttribute('aria-pressed','false'); d.live.hidden=true; } }
+function spokenToText(t){
+  let x = ' '+t+' ';
+  x = x.replace(/\s*\b(?:new line|next line|next point|new point|next bullet)\b[.,]?\s*/gi,'\n')
+       .replace(/\s*\b(?:full stop|period)\b/gi,'.').replace(/\s*\bcomma\b/gi,',').replace(/\s*\bcolon\b/gi,':').replace(/\s*\bquestion mark\b/gi,'?')
+       .replace(/[ \t]+/g,' ').replace(/ *\n */g,'\n').trim();
+  return x.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>l[0].toUpperCase()+l.slice(1)).join('\n');
+}
+function toggleDictation(btn){
+  const w = btn.parentElement, ta = w.querySelector('textarea'), live = w.querySelector('.dict-live');
+  if(dict && dict.ta===ta){ stopDictation(); return; }
+  stopDictation();
+  if(!SpeechRec){ toast('Dictation isn’t available in this browser. Tap the microphone on your keyboard instead.'); return; }
+  const rec = new SpeechRec(); rec.lang = S.settings.dictLang || 'en-SG'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  const start = ta.value.replace(/\s+$/,''); const sep = start ? '\n' : '';
+  dict = {rec, ta, btn, live};
+  btn.classList.add('on'); btn.setAttribute('aria-pressed','true'); live.hidden=false; live.textContent='Listening… Say “next point” to start a new line. Tap the microphone to stop.';
+  rec.onresult = e => {
+    const finals = [], interim = [];
+    for(let i=0;i<e.results.length;i++){ const r=e.results[i]; (r.isFinal?finals:interim).push(r[0].transcript.trim()); }
+    const said = spokenToText(finals.join(' '));
+    if(said){ ta.value = start + sep + said; ta.dispatchEvent(new Event('input',{bubbles:true})); ta.scrollTop = ta.scrollHeight; }
+    live.textContent = interim.length ? '…' + interim.join(' ') : 'Listening…';
+  };
+  rec.onerror = e => {
+    const m = e.error==='not-allowed'||e.error==='service-not-allowed' ? 'Microphone access is blocked. Allow it in your browser settings, or use the microphone on your keyboard.'
+      : e.error==='no-speech' ? 'I didn’t hear anything. Tap the microphone and try again.'
+      : e.error==='network' ? 'Dictation needs an internet connection in this browser. You can use the keyboard microphone instead.'
+      : e.error==='aborted' ? '' : `Dictation stopped (${e.error}).`;
+    if(m) toast(m);
+  };
+  rec.onend = () => { if(dict && dict.rec===rec) stopDictation(); };
+  try{ rec.start(); }catch(err){ stopDictation(); toast('Couldn’t start dictation. Try again.'); }
+}
+
 /* ---------- Actions ---------- */
 const ACT = {
   tab: d => { view.tab=d.id; render(); window.scrollTo(0,0); },
@@ -1378,6 +1437,7 @@ const ACT = {
 document.addEventListener('click', e=>{
   const el = e.target.closest('[data-act]'); if(!el || el.disabled) return;
   if(el.tagName==='A') e.preventDefault();
+  if(el.dataset.act==='dictate'){ toggleDictation(el); return; }
   const fn = ACT[el.dataset.act]; if(fn) fn(el.dataset);
 });
 let bindT;
