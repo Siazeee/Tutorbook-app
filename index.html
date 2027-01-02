@@ -249,6 +249,24 @@ svg.i *{stroke-width:1.6}
 .step .num.done{background:var(--mint-soft);border-color:transparent;color:var(--mint)}
 .step h3{font-size:19px;flex:1}
 .step .hint{font-size:13px;color:var(--ink-3)}
+/* google calendar options */
+.grem{display:grid;grid-template-columns:1.3fr .7fr 1.1fr;gap:6px;align-items:center;margin-bottom:8px;padding:8px;border-radius:16px;background:var(--field);border:1px solid var(--line)}
+.grem .input{padding:10px 8px;font-size:15px;background:var(--card)}
+.grem .grem-at{font-size:13.5px;color:var(--ink-2);padding-left:4px}
+.grem-2{grid-column:1 / -1;display:flex;align-items:center;gap:8px}
+.grem-2 .grem-at{flex:none}
+.grem-2 input[type=time]{flex:1;min-width:0}
+.grem-2 .mini-btn{flex:none}
+.gcols{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px 4px;margin-bottom:14px}
+.gcol{display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;position:relative}
+.gcol input{position:absolute;opacity:0;pointer-events:none}
+.gcol .sw{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+.gcol .sw.none{background:var(--card-2);color:var(--ink-3)} .gcol .sw.none svg{width:15px;height:15px}
+.gcol .sw.multi{background:conic-gradient(#8E24AA,#3F51B5,#039BE5,#0B8043,#F6BF26,#F4511E,#E67C73,#8E24AA)}
+.gcol small{font-size:11.5px;color:var(--ink-3)}
+.gcol input:checked+.sw{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--gold)}
+.gcol input:checked~small{color:var(--gold);font-weight:600}
+.gcol input:focus-visible+.sw{outline:2px solid var(--gold);outline-offset:3px}
 /* subject picker */
 .seg.radio{margin-bottom:14px}
 .seg.radio label{flex:1;position:relative}
@@ -944,7 +962,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.1, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.2, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1147,7 +1165,23 @@ function gEvent(l){ const st=S.settings, tz=gTZ(), end=toMin(l.start)+(+l.dur||6
   const endDate = end>=1440 ? addDays(l.date,1) : l.date;
   return { summary: gcalFill(st.gcalTitle||GCAL_TITLE, l) || lessonTitle(l), description: gcalFill(st.gcalDesc??GCAL_DESC, l), location: l.location||'',
     start:{dateTime:`${l.date}T${l.start}:00`, timeZone:tz}, end:{dateTime:`${endDate}T${fromMin(end%1440)}:00`, timeZone:tz},
-    extendedProperties:{private:{tutorbookId:l.id}} }; }
+    extendedProperties:{private:{tutorbookId:l.id}}, ...gExtras(l) }; }
+const GCOLORS = [['1','Lavender','#7986CB'],['2','Sage','#33B679'],['3','Grape','#8E24AA'],['4','Flamingo','#E67C73'],['5','Banana','#F6BF26'],['6','Tangerine','#F4511E'],['7','Peacock','#039BE5'],['8','Graphite','#616161'],['9','Blueberry','#3F51B5'],['10','Basil','#0B8043'],['11','Tomato','#D50000']];
+const GSUBJ_COLOR = ['3','9','5','10','6','1','4','8','7','2']; // same order as SUBJ
+const gSubjColor = sub => { for(let i=0;i<SUBJ.length;i++) if(SUBJ[i][0].test(sub||'')) return GSUBJ_COLOR[i]; return ''; };
+const GUNITS = [['minutes','minutes',1],['hours','hours',60],['days','days',1440],['weeks','weeks',10080]];
+const gRems = () => Array.isArray(S.settings.gcalRems) ? S.settings.gcalRems : [{m:'popup',n:1,u:'days',at:'17:00'}];
+function gRemMinutes(r, l){ const n=Math.max(0,+r.n||0), u=GUNITS.find(x=>x[0]===r.u)||GUNITS[0];
+  if((r.u==='days'||r.u==='weeks') && r.at){ const days=n*(r.u==='weeks'?7:1); const start=pd(l.date); const [sh,sm]=l.start.split(':').map(Number); start.setHours(sh,sm,0,0);
+    const at=pd(l.date); at.setDate(at.getDate()-days); const [h,m]=r.at.split(':').map(Number); at.setHours(h,m,0,0); return Math.round((start-at)/60000); }
+  return n*u[2]; }
+function gExtras(l){ const st=S.settings, out={};
+  if(st.gcalRem==='custom'){ const ov=gRems().slice(0,5).map(r=>({method:r.m==='email'?'email':'popup', minutes:gRemMinutes(r,l)})).filter(o=>o.minutes>=0 && o.minutes<=40320); out.reminders={useDefault:false, overrides:ov}; }
+  else out.reminders={useDefault:true};
+  const c = st.gcalColor==='subject' ? gSubjColor(l.subject) : (st.gcalColor||''); if(c) out.colorId=c;
+  out.transparency = st.gcalShow==='free' ? 'transparent' : 'opaque';
+  if(st.gcalVis==='private'||st.gcalVis==='public') out.visibility=st.gcalVis;
+  return out; }
 const gHash = str => { let h=0; for(let i=0;i<str.length;i++) h=(h*31+str.charCodeAt(i))|0; return String(h); };
 function loadGIS(){ if(window.google?.accounts?.oauth2) return Promise.resolve();
   return loadGIS.p || (loadGIS.p = new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src='https://accounts.google.com/gsi/client'; sc.async=true; sc.onload=()=>res(); sc.onerror=()=>{ loadGIS.p=null; rej(new Error('Google sign-in could not load. Check your internet connection.')); }; document.head.appendChild(sc); })); }
@@ -1190,7 +1224,7 @@ function gcalQueue(){ if(gQuiet) return; const g=S.gcal; if(!g || !g.calId || S.
 function icsExport(){ const esc2=x=>String(x||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/([,;])/g,'\\$1');
   const stamp=d=>d.replace(/-/g,''), dt=(d,t)=>`${stamp(d)}T${t.replace(':','')}00`, now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
   const ev=S.lessons.filter(l=>l.status!=='cancelled' && l.date>=addDays(today(),-30)).map(l=>{ const e=gEvent(l), end=toMin(l.start)+(+l.dur||60);
-    return ['BEGIN:VEVENT',`UID:${l.id}@tutorbook`,`DTSTAMP:${now}`,`DTSTART;TZID=${gTZ()}:${dt(l.date,l.start)}`,`DTEND;TZID=${gTZ()}:${dt(end>=1440?addDays(l.date,1):l.date, fromMin(end%1440))}`,`SUMMARY:${esc2(e.summary)}`,e.description?`DESCRIPTION:${esc2(e.description)}`:'',l.location?`LOCATION:${esc2(l.location)}`:'','END:VEVENT'].filter(Boolean).join('\r\n'); });
+    return ['BEGIN:VEVENT',`UID:${l.id}@tutorbook`,`DTSTAMP:${now}`,`DTSTART;TZID=${gTZ()}:${dt(l.date,l.start)}`,`DTEND;TZID=${gTZ()}:${dt(end>=1440?addDays(l.date,1):l.date, fromMin(end%1440))}`,`SUMMARY:${esc2(e.summary)}`,e.description?`DESCRIPTION:${esc2(e.description)}`:'',l.location?`LOCATION:${esc2(l.location)}`:'',`TRANSP:${S.settings.gcalShow==='free'?'TRANSPARENT':'OPAQUE'}`,...(S.settings.gcalRem==='custom'?gRems().slice(0,5).map(r=>gRemMinutes(r,l)).filter(m=>m>=0).map(m=>`BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${esc2(e.summary)}\r\nTRIGGER:-PT${m}M\r\nEND:VALARM`):[]),'END:VEVENT'].filter(Boolean).join('\r\n'); });
   shareOrDownload(`tutorbook-lessons-${today()}.ics`, ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tutorbook//EN','CALSCALE:GREGORIAN',`X-WR-CALNAME:${String(S.settings.gcalCalName||'Tutorbook')}`,...ev,'END:VCALENDAR'].join('\r\n'), 'text/calendar'); }
 function gcalPreviewLesson(){ const t=today(); return S.lessons.filter(l=>l.status!=='cancelled' && l.date>=t).sort(sortL)[0] || S.lessons.filter(l=>l.status!=='cancelled').sort(sortL).slice(-1)[0] || null; }
 function gcalCard(st){ const g=G(), on=!!g.calId, pl=gcalPreviewLesson(), prevT = pl ? (gcalFill(st.gcalTitle||GCAL_TITLE,pl)||lessonTitle(pl)) : 'Add a lesson to see a preview', prevD = pl ? gcalFill(st.gcalDesc??GCAL_DESC,pl) : '';
@@ -1211,6 +1245,25 @@ function gcalCard(st){ const g=G(), on=!!g.calId, pl=gcalPreviewLesson(), prevT 
     <p class="hint" style="margin:8px 4px 6px">Tap to insert into the box you last tapped. Empty fields and empty “Label:” lines are left out.</p>
     <div class="chips" style="margin-bottom:12px">${GCAL_FIELDS.map(([k,lab])=>`<button type="button" class="chip" data-act="gcalInsert" data-v="{${k}}">${lab}</button>`).join('')}</div>
     <div class="card pad" style="margin-bottom:12px;border-color:var(--gold-line)"><div class="sub small">Preview${pl?`: ${esc(fmtDate(pl.date))}, ${fmtTime(pl.start)}`:''}</div><div style="font-weight:700;margin:2px 0 4px" id="gcalPrevT">${esc(prevT)}</div><div class="muted small" id="gcalPrevD" style="white-space:pre-line">${esc(prevD)}</div></div>
+    <span class="label">Reminders</span>
+    <div class="seg radio"><label><input type="radio" name="gcalRem" value="default" ${st.gcalRem!=='custom'?'checked':''}><span>Calendar default</span></label><label><input type="radio" name="gcalRem" value="custom" ${st.gcalRem==='custom'?'checked':''}><span>Custom</span></label></div>
+    ${st.gcalRem==='custom'?`<div id="gRems">${gRems().map((r,i)=>`<div class="grem" data-i="${i}">
+        <select class="input" data-gr="m" aria-label="Reminder type"><option value="popup" ${r.m!=='email'?'selected':''}>Notification</option><option value="email" ${r.m==='email'?'selected':''}>Email</option></select>
+        <input class="input" type="number" min="0" max="${r.u==='weeks'?4:r.u==='days'?28:r.u==='hours'?672:40320}" inputmode="numeric" data-gr="n" value="${esc(r.n)}" aria-label="How many">
+        <select class="input" data-gr="u" aria-label="Unit">${GUNITS.map(([v,lab])=>`<option value="${v}" ${r.u===v?'selected':''}>${lab}</option>`).join('')}</select>
+        <div class="grem-2">${r.u==='days'||r.u==='weeks'?`<span class="grem-at">before, at</span><input class="input" type="time" data-gr="at" value="${esc(r.at||'')}" aria-label="At time">`:`<span class="grem-at">before the lesson</span><span style="flex:1"></span>`}
+        <button type="button" class="mini-btn" data-act="gRemDel" data-i="${i}" aria-label="Remove reminder">${I.x}</button></div></div>`).join('')}</div>
+      ${gRems().length<5?`<button type="button" class="textlink quiet" data-act="gRemAdd" style="margin:2px 0 12px">${I.plus} Add reminder</button>`:''}
+      ${(()=>{ const pl=gcalPreviewLesson(); return pl&&gRems().length?`<p class="hint" style="margin:0 4px 12px">For ${esc(fmtDate(pl.date))}, ${fmtTime(pl.start)}: ${gRems().map(r=>{ const m=gRemMinutes(r,pl); if(m<0) return 'after the lesson starts, so skipped'; const d=new Date(pd(pl.date)); const [h,mi]=pl.start.split(':').map(Number); d.setHours(h,mi-m,0,0); return `${r.m==='email'?'email':'alert'} ${fmtDate(ds(d))} ${fmtTime(fromMin(d.getHours()*60+d.getMinutes()))}`; }).join(', ')}</p>`:''; })()}`
+    :`<p class="hint" style="margin:-4px 4px 12px">Uses the reminders set for the ${esc(st.gcalCalName||'Tutorbook')} calendar in Google.</p>`}
+    <span class="label">Event colour</span>
+    <div class="gcols">
+      <label class="gcol" title="Calendar colour"><input type="radio" name="gcalColor" value="" ${!st.gcalColor?'checked':''}><span class="sw none">${I.cal}</span><small>Calendar</small></label>
+      <label class="gcol" title="Match subject"><input type="radio" name="gcalColor" value="subject" ${st.gcalColor==='subject'?'checked':''}><span class="sw multi"></span><small>By subject</small></label>
+      ${GCOLORS.map(([id,name,hex])=>`<label class="gcol" title="${name}"><input type="radio" name="gcalColor" value="${id}" ${st.gcalColor===id?'checked':''}><span class="sw" style="background:${hex}"></span><small>${name}</small></label>`).join('')}</div>
+    <div class="grid2"><div><span class="label">Show as</span><div class="seg radio" style="margin-bottom:0"><label><input type="radio" name="gcalShow" value="busy" ${st.gcalShow!=='free'?'checked':''}><span>Busy</span></label><label><input type="radio" name="gcalShow" value="free" ${st.gcalShow==='free'?'checked':''}><span>Free</span></label></div></div>
+      <div><span class="label">Visibility</span><select class="input" data-set="gcalVis"><option value="default" ${!st.gcalVis||st.gcalVis==='default'?'selected':''}>Default</option><option value="private" ${st.gcalVis==='private'?'selected':''}>Private</option><option value="public" ${st.gcalVis==='public'?'selected':''}>Public</option></select></div></div>
+    <div style="height:12px"></div>
     <div class="grid2"><label class="field"><span>Calendar name</span><input class="input" data-set="gcalCalName" value="${esc(st.gcalCalName||'Tutorbook')}"></label>
     <div class="field"><span>&nbsp;</span><button class="btn soft block" type="button" data-act="gcalReset" style="height:49px">Reset format</button></div></div>
     <details class="gsetup" ${st.gcalClientId?'':'open'}><summary style="cursor:pointer;font-weight:600;padding:6px 4px">Setup: Google Client ID ${st.gcalClientId?'<span class="pill mint">Added</span>':''}</summary>
@@ -1956,6 +2009,8 @@ const ACT = {
     f.value = f.value.slice(0,a) + d.v + f.value.slice(b); f.focus(); f.setSelectionRange(a+d.v.length, a+d.v.length); f.dispatchEvent(new Event('input',{bubbles:true})); },
   gcalReset: () => { S.settings.gcalTitle=GCAL_TITLE; S.settings.gcalDesc=GCAL_DESC; save(); render(); toast('Format reset'); },
   icsExport: () => icsExport(),
+  gRemAdd: () => { const list=gRems().map(x=>({...x})); if(list.length>=5) return; list.push({m:'popup',n:30,u:'minutes',at:''}); S.settings.gcalRems=list; save(); render(); },
+  gRemDel: d => { const list=gRems().filter((x,i)=>i!==+d.i); S.settings.gcalRems=list; save(); render(); },
   waBirthday: d => { const s=stu(d.id), b=birthdayInfo(s), first=s.name.split(' ')[0]; const n=b&&b.turns>0&&b.turns<100?b.turns:0;
     const ord = n ? n+(n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'})[n%10]||'th')+' ' : '';
     openWA(s.parentPhone, `Hi${s.parentName?' '+s.parentName:''}, wishing ${first} a very happy ${ord}birthday${b&&b.days>0?' in advance':''}! 🎂 Hope ${first} has a wonderful day.`); },
@@ -2006,7 +2061,12 @@ document.addEventListener('input', e=>{
     if(t.classList.contains('gtpl')){ const pl=gcalPreviewLesson(); if(pl){ const a=$('#gcalPrevT'), b=$('#gcalPrevD'); if(a) a.textContent=gcalFill(S.settings.gcalTitle||GCAL_TITLE,pl)||lessonTitle(pl); if(b) b.textContent=gcalFill(S.settings.gcalDesc??GCAL_DESC,pl); } } }
   else if(t.id==='q'){ view.q=t.value; const q=t.value.toLowerCase().trim(); $$('#slist .scard, #slist2 .scard').forEach(r=>r.style.display = !q || r.dataset.q.includes(q) ? '' : 'none'); }
 });
-document.addEventListener('change', e=>{ if(e.target.dataset.set && e.target.tagName==='SELECT'){ S.settings[e.target.dataset.set]=e.target.value; save(); render(); } });
+document.addEventListener('change', e=>{ const t=e.target;
+  if(t.dataset.set && t.tagName==='SELECT'){ S.settings[t.dataset.set]=t.value; save(); render(); return; }
+  if(['gcalRem','gcalColor','gcalShow'].includes(t.name) && t.type==='radio'){ S.settings[t.name]=t.value; if(t.name==='gcalRem' && t.value==='custom' && !Array.isArray(S.settings.gcalRems)) S.settings.gcalRems=gRems(); save(); render(); return; }
+  if(t.dataset.gr){ const i=+t.closest('.grem').dataset.i, list=gRems().map(x=>({...x})), r=list[i]; if(!r) return; const k=t.dataset.gr;
+    r[k] = k==='n' ? Math.max(0, +t.value||0) : t.value; if(k==='u' && (r.u==='days'||r.u==='weeks') && !r.at) r.at='17:00'; if(k==='u' && !(r.u==='days'||r.u==='weeks')) r.at='';
+    S.settings.gcalRems=list; save(); render(); } });
 const FORMS = {
   exForm: f => { const fd=new FormData(f); const s=stu(f.dataset.sid); (s.exams=s.exams||[]).push({id:uid(), title:fd.get('title').trim(), date:fd.get('date')}); save(); refresh(); toast('Exam added'); },
   payForm: f => { const fd=new FormData(f); S.payments.push({id:uid(), studentId:f.dataset.sid, month:fd.get('month'), amount:+fd.get('amount'), date:fd.get('date'), method:fd.get('method')||'Other', note:fd.get('note').trim()}); save(); closeSheet(); if(stack.length && stack[stack.length-1].title==='Who paid?') closeSheet(); if(stack.length && stack[stack.length-1].title==='Add') closeSheet(); refresh(); toast('Payment recorded'); },
