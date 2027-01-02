@@ -450,31 +450,60 @@ function upcomingExams(sid, from, within){
   return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
 /* Fees */
-const LEVEL_GROUPS = [['Preschool',['N1','N2','K1','K2']],['Primary',['P1','P2','P3','P4','P5','P6']],['Secondary',['S1','S2','S3','S4','S5']],['Junior College',['JC1','JC2']],['Others',['Adult']]];
+const LEVEL_GROUPS = [['Preschool',['N1','N2','K1','K2']],['Primary',['P1','P2','P3','P4','P5','P6']],['Secondary',['S1','S2','S3','S4','S5']],['Pre-university',['JC1','JC2','MI1','MI2','MI3','IB1','IB2']],['Tertiary',['Poly 1','Poly 2','Poly 3','ITE','University']],['Others',['Adult']]];
 const ALL_LEVELS = LEVEL_GROUPS.flatMap(g=>g[1]);
 const STREAMS = ['G1','G2','G3','International'];
 const normLevel = lv => { const t=String(lv||'').trim(); let m;
   if((m=t.match(/^(?:p|pri|primary)\s*([1-6])$/i))) return 'P'+m[1];
   if((m=t.match(/^(?:s|sec|secondary)\s*([1-5])$/i))) return 'S'+m[1];
-  if((m=t.match(/^jc\s*([12])$/i))) return 'JC'+m[1];
-  if(/^(n1|n2|k1|k2)$/i.test(t)) return t.toUpperCase(); if(/^adult$/i.test(t)) return 'Adult'; return t; };
+  if((m=t.match(/^(jc|mi|ib)\s*([1-3])$/i))) return m[1].toUpperCase()+m[2];
+  if((m=t.match(/^poly(?:technic)?\s*(?:y(?:ear)?\s*)?([1-3])$/i))) return 'Poly '+m[1];
+  if(/^(n1|n2|k1|k2|ite)$/i.test(t)) return t.toUpperCase();
+  if(/^(uni|university)$/i.test(t)) return 'University';
+  if(/^adult$/i.test(t)) return 'Adult'; return t; };
 const isSec = lv => /^S[1-5]$/.test(normLevel(lv));
 const levelLabel = s => { const lv=normLevel(s?.level); return lv ? lv + (isSec(lv) && s.stream ? ' '+s.stream : '') : ''; };
+const MTL = ['Chinese','Malay','Tamil'];
+const HMTL = ['Higher Chinese','Higher Malay','Higher Tamil'];
+const MTLB = ['Chinese B','Malay B','Tamil B'];
+const NTIL = ['Hindi','Bengali','Gujarati','Panjabi','Urdu'];
+const THIRD = ['French','German','Japanese','Spanish','Arabic','Chinese (Special Programme)','Malay (Special Programme)'];
 function subjectCatalog(level, stream){
-  const lv = normLevel(level), MT = ['Chinese','Malay','Tamil'];
-  if(/^(N1|N2|K1|K2)$/.test(lv)) return [['Subjects',['English','Math',...MT]]];
-  if(/^P[1-6]$/.test(lv)) return [['Subjects',['English','Math','Science',...MT]]];
-  if(/^S[12]$/.test(lv)) return [['Languages',['English',...MT,'Higher Chinese']],['Maths and Science',['Math','Science']],['Humanities & Arts',['Geography','Literature','History','Social Studies','Art','Music']],['Tech',['D&T','FCE']]];
+  const lv = normLevel(level);
+  if(/^(N1|N2|K1|K2)$/.test(lv)) return [['Subjects',['English','Phonics','Math',...MTL,'Reading & Writing']]];
+  if(/^P[1-6]$/.test(lv)){ const upper = /^P[56]$/.test(lv);
+    return [['Languages',['English',...MTL,...HMTL,...(upper?['Foundation Chinese','Foundation Malay','Foundation Tamil']:[]),...NTIL]],
+      ['Maths and Science',['Math',...(upper?['Foundation Math']:[]),'Science',...(upper?['Foundation Science']:[])]],
+      ['Enrichment',['Creative Writing','Phonics','Programming']]]; }
+  if(/^S[12]$/.test(lv)){
+    if(stream==='G1') return [['Languages',['English',...MTL,...MTLB]],['Maths and Science',['Math','Science']],['Humanities & Arts',['Geography','History','Literature','Art','Music']],['Tech',['D&T','FCE','Computer Applications']]];
+    const g3 = stream!=='G2';
+    return [['Languages',['English',...MTL,...(g3?HMTL:[]),...MTLB,...NTIL,...(g3?THIRD:[])]],['Maths and Science',['Math','Science']],['Humanities & Arts',['Geography','History','Literature','Social Studies','Art','Music',...(g3?['Drama']:[])]],['Tech',['D&T','FCE','Computing']]];
+  }
   if(/^S[3-5]$/.test(lv)){
+    if(stream==='International') return [['Languages',['English (First Language)','English (Second Language)','Chinese (First Language)','Chinese (Second Language)','Malay','Tamil','French','Spanish','German','Japanese']],
+      ['Mathematics',['Mathematics','Additional Mathematics','International Mathematics']],
+      ['Sciences',['Physics','Chemistry','Biology','Combined Science','Co-ordinated Sciences']],
+      ['Humanities & Arts',['Geography','History','Literature','Economics','Global Perspectives','Art & Design','Music','Drama']],
+      ['Tech & Commerce',['Computer Science','ICT','Business Studies','Accounting','Design & Technology','Physical Education']]];
     const g = stream==='G1'||stream==='G2' ? stream : 'G3';
-    return [['Languages',['English',...MT]],
+    return [['Languages',['English',...MTL,...(g==='G3'?[...HMTL,...MTLB,...NTIL,...THIRD]:g==='G2'?[...MTLB,...NTIL]:MTLB)]],
       ['Mathematics', g==='G1' ? ['Mathematics'] : ['Elementary Mathematics','Additional Mathematics']],
       ['Sciences', g==='G1' ? ['General Science'] : g==='G2' ? ['Combined Physics','Combined Chemistry','Combined Biology'] : ['Pure Physics','Pure Chemistry','Pure Biology','Combined Physics','Combined Chemistry','Combined Biology']],
-      ['Humanities & Arts', g==='G1' ? ['Art','Music'] : g==='G2' ? ['Geography','History','Literature','Art'] : ['Geography','History','Literature','Economics','Art','Music','Drama']],
-      ['Tech & Commerce', g==='G1' ? ['Computing','D&T','NFS','Elements of Business Skills','Mobile Robotics','Retail Operations'] : g==='G2' ? ['Computing','D&T','NFS','POA'] : ['Computing','D&T','NFS','POA','Electronics','Exercise & Sports Science']]];
+      ['Humanities & Arts', g==='G1' ? ['Art','Music'] : g==='G2' ? ['Social Studies','Geography','History','Literature','Art'] : ['Social Studies','Geography','History','Literature','Literature in Chinese','Literature in Malay','Literature in Tamil','Economics','Art','Higher Art','Music','Higher Music','Drama']],
+      ['Tech & Commerce', g==='G1' ? ['Computing','D&T','NFS','Elements of Business Skills','Mobile Robotics','Retail Operations'] : g==='G2' ? ['Computing','D&T','NFS','POA'] : ['Computing','D&T','NFS','POA','Electronics','Exercise & Sports Science','Biotechnology','Design Studies']]];
   }
-  if(/^JC[12]$/.test(lv)) return [['Subjects',['General Paper','H1 Mathematics','H2 Mathematics','H2 Physics','H2 Chemistry','H2 Biology','H2 Economics','H1 Chinese']]];
-  return [['Subjects',['English','Math','Science','Chinese','Programming']]];
+  if(/^(JC|MI)[1-3]$/.test(lv)) return [['Core',['General Paper','Knowledge & Inquiry','Project Work']],
+    ['Mathematics & Sciences',['H1 Mathematics','H2 Mathematics','H3 Mathematics','H2 Further Mathematics','H1 Physics','H2 Physics','H3 Physics','H1 Chemistry','H2 Chemistry','H3 Chemistry','H1 Biology','H2 Biology','H3 Biology','H2 Computing']],
+    ['Humanities & Arts',['H1 Economics','H2 Economics','H3 Economics','H1 Geography','H2 Geography','H3 Geography','H1 History','H2 History','H3 History','H1 Literature in English','H2 Literature in English','H3 Literature in English','H2 Art','H2 Music','H2 Theatre Studies & Drama','H2 China Studies','H1 Management of Business','H2 Principles of Accounting']],
+    ['Languages',['H1 Chinese','H1 Malay','H1 Tamil','H2 Chinese Language & Literature','H2 Malay Language & Literature','H2 Tamil Language & Literature','H1 Chinese B','H2 French','H2 German','H2 Japanese','H2 Spanish']]];
+  if(/^IB[12]$/.test(lv)) return [['Languages',['English A','English B','Chinese A','Chinese B','Malay B','French B','Spanish B']],
+    ['Mathematics',['Math AA HL','Math AA SL','Math AI HL','Math AI SL']],
+    ['Sciences',['Physics','Chemistry','Biology','Computer Science']],
+    ['Individuals & Societies',['Economics','Business Management','Geography','History','Psychology']],
+    ['Arts and Core',['Visual Arts','Music','Theatre','Theory of Knowledge','Extended Essay']]];
+  if(/^(Poly [1-3]|ITE|University)$/.test(lv)) return [['Subjects',['Mathematics','Engineering Mathematics','Statistics','Physics','Chemistry','Accounting','Economics','Programming','English','Business Communication']]];
+  return [['Subjects',['English','Math','Science',...MTL,'Programming','Music']]];
 }
 const COMMON_SUBJECTS = ['Math','E-Math','A-Math','Science','Physics','Chemistry','Biology','English','Chinese','Malay','Tamil','Programming'];
 const studentSubjects = s => { if(!s) return []; if(Array.isArray(s.subjects) && s.subjects.length) return s.subjects; return String(s.subject||'').split(/\s*(?:,|\/|&|\band\b)\s*/i).map(x=>x.trim()).filter(Boolean); };
@@ -567,18 +596,18 @@ function feeReminder(s, m){
 
 /* ---------- Subjects ---------- */
 const SUBJ = [
-  [/a[\s-]?math|add(itional)? math/i,'#B79CFF','∑'],
-  [/math|maths/i,'#8FA8FF','÷'],
-  [/d&t|design|\bnfs\b|nutrition|\bpoa\b|accounts|electronics|business|robotics|retail|\bfce\b|consumer/i,'#E0B07A','Tc'],
+  [/a[\s-]?math|add(itional)? math|further math|math a[ai] hl/i,'#B79CFF','∑'],
+  [/math|maths|statistics/i,'#8FA8FF','÷'],
+  [/d&t|design|\bnfs\b|nutrition|\bpoa\b|accounts|accounting|electronics|business|robotics|retail|\bfce\b|consumer|management|biotech|\bict\b|applications|sports|physical education/i,'#E0B07A','Tc'],
   [/sci|physics|chem|bio/i,'#6FD3B6','Sc'],
-  [/eng|english|general paper|literature/i,'#F29AB7','Aa'],
   [/chinese|mandarin|华文|中文/i,'#F2A271','中'],
-  [/malay|tamil/i,'#E39BE0','Bm'],
-  [/program|coding|computing|scratch|python|c#|c\+\+|react|java/i,'#EBC56E','</>'],
-  [/geog|history|social|econ/i,'#8FC3E8','Hu'],
-  [/\bart\b|music|drama/i,'#D7A4F0','Ar'],
+  [/malay|tamil|hindi|bengali|gujarati|panjabi|urdu|french|german|japanese|spanish|arabic/i,'#E39BE0','Bm'],
+  [/eng|english|general paper|literature|phonics|reading|writing|knowledge|theory of/i,'#F29AB7','Aa'],
+  [/program|coding|computing|computer|scratch|python|c#|c\+\+|react|java/i,'#EBC56E','</>'],
+  [/geog|history|social|econ|china studies|psychology|global|project work|extended essay/i,'#8FC3E8','Hu'],
+  [/\bart\b|music|drama|theatre|visual/i,'#D7A4F0','Ar'],
 ];
-const SUBJ_LIGHT = ['#7A4BD8','#3F5BD8','#9A5B1A','#0F8F7A','#C2456E','#C8601F','#A8449F','#A77A0E','#2F77A8','#8E45B8'];
+const SUBJ_LIGHT = ['#7A4BD8','#3F5BD8','#9A5B1A','#0F8F7A','#C8601F','#A8449F','#C2456E','#A77A0E','#2F77A8','#8E45B8'];
 const isLight = () => document.documentElement.getAttribute('data-theme')==='light';
 const subj = s => { for(let i=0;i<SUBJ.length;i++){ const [re,c,g]=SUBJ[i]; if(re.test(s||'')) return {c: isLight()?SUBJ_LIGHT[i]:c, g}; } return {c: isLight()?'#6B7385':'#9AA3B8', g:'✎'}; };
 const ACCENTS = {
@@ -844,7 +873,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.4, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.5, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1483,7 +1512,9 @@ function nextLevel(lv){ const t=String(lv||'').trim(); let m;
   const simple = {N1:'N2', N2:'K1', K1:'K2', K2:'P1'}; if(simple[t.toUpperCase()]) return simple[t.toUpperCase()];
   if((m=t.match(/^(?:p|pri|primary)\s*([1-6])$/i))) return +m[1]<6 ? `P${+m[1]+1}` : 'S1';
   if((m=t.match(/^(?:s|sec|secondary)\s*([1-5])$/i))) return +m[1]<4 ? `S${+m[1]+1}` : null;
-  if(/^jc\s*1$/i.test(t)) return 'JC2';
+  if(/^jc\s*1$/i.test(t)) return 'JC2'; if(/^ib\s*1$/i.test(t)) return 'IB2';
+  if((m=t.match(/^mi\s*([12])$/i))) return 'MI'+(+m[1]+1);
+  if((m=t.match(/^poly\s*([12])$/i))) return 'Poly '+(+m[1]+1);
   return null; }
 function levelSheet(year){
   const list = S.students.filter(s=>s.active!==false).sort((a,b)=>a.name.localeCompare(b.name));
