@@ -919,7 +919,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.7, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.8, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -988,7 +988,7 @@ function lessonSheet(id){
     const allMarked = stus.length && stus.every(s=>att[s.id]); const hasNotes = !!(l.covered||'').trim();
     let h = `<div class="s-hero" style="--c:${m.c}">${glyph(l.subject)}<h2>${esc(lessonTitle(l))}</h2>
       <div class="kv"><span>${I.cal}${esc(fmtDate(l.date,true))}</span><span>${I.clock}${fmtTime(l.start)} – ${fmtTime(endTime(l))} (${durLabel(l.dur)})</span>${l.location?`<span>${I.pin}${esc(l.location)}</span>`:''}</div>
-      <div class="pills" style="margin-top:12px"><span class="pill">${esc([l.level,l.subject].filter(Boolean).join(' ')||'Lesson')}</span>${l.status==='done'?'<span class="pill">✓ Completed</span>':l.status==='cancelled'?'<span class="pill">Cancelled</span>':''}${l.origDate?`<span class="pill">Moved from ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}</span>`:''}${lessonBilling(l)==='trial'?`<span class="pill">${stus.length===1&&stus[0].trialOutcome==='stopped'&&isAgencyTrial(stus[0],l)?`Trial, ${+S.settings.trialStopPct||0}% from agency`:`Trial lesson${S.settings.trialMode==='free'?', free':''}`}</span>`:''}${lessonBilling(l)==='commission'?`<span class="pill">Agency lesson${S.settings.commPayer==='me'?'':', not billed'}</span>`:''}</div></div>
+      <div class="pills" style="margin-top:12px"><span class="pill">${esc([l.level,l.subject].filter(Boolean).join(' ')||'Lesson')}</span>${l.status==='done'?'<span class="pill">✓ Completed</span>':l.status==='cancelled'?'<span class="pill">Cancelled</span>':''}${l.origDate?`<span class="pill" style="padding-right:3px">Moved from ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}<button type="button" data-act="clearMoved" data-id="${l.id}" aria-label="Remove the moved-from note" style="width:20px;height:20px;display:grid;place-items:center;border-radius:999px;margin-left:2px">${I.x}</button></span>`:''}${lessonBilling(l)==='trial'?`<span class="pill">${stus.length===1&&stus[0].trialOutcome==='stopped'&&isAgencyTrial(stus[0],l)?`Trial, ${+S.settings.trialStopPct||0}% from agency`:`Trial lesson${S.settings.trialMode==='free'?', free':''}`}</span>`:''}${lessonBilling(l)==='commission'?`<span class="pill">Agency lesson${S.settings.commPayer==='me'?'':', not billed'}</span>`:''}</div></div>
       <div class="tiles"><button class="tile" data-act="reschedule" data-id="${l.id}">${I.move}Reschedule</button><button class="tile" data-act="editLesson" data-id="${l.id}">${I.edit}Edit</button>
       ${l.status==='cancelled'?`<button class="tile" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo}Restore</button>`:`<button class="tile danger" data-act="setStatus" data-id="${l.id}" data-v="cancelled">${I.ban}Cancel</button>`}
       ${stus.length===1?`<button class="tile" data-act="openStudent" data-id="${stus[0].id}">${I.user}Student</button>`:''}</div>`;
@@ -1086,7 +1086,8 @@ function lessonForm(id, preset={}){
     if(l){
       const shared = {studentIds:data.studentIds,title:data.title,subject:data.subject,level:data.level,location:data.location,dur:data.dur};
       if(fd.get('series')) S.lessons.filter(x=>x.seriesId===l.seriesId && x.date>l.date && x.status==='scheduled').forEach(x=>{ Object.assign(x,shared); if(!x.origDate) x.start=data.start; });
-      if((data.date!==l.date || data.start!==l.start) && !l.origDate){ l.origDate=l.date; l.origStart=l.start; }
+      // Editing the date or time is a correction, not a reschedule: no "moved from" note
+      if(l.origDate && data.date===l.origDate && data.start===l.origStart){ delete l.origDate; delete l.origStart; }
       const nb = fd.get('billing'); if(nb && nb!==lessonBilling(l)){ if(nb==='normal'){ l.billing='normal'; } else l.billing=nb; delete l.billingAuto; }
       Object.assign(l, data); toast('Lesson updated');
     } else {
@@ -1713,6 +1714,7 @@ const ACT = {
   toggleAiAuto: () => { S.settings.aiAuto = S.settings.aiAuto===false; save(); render(); },
   testAI: async () => { toast('Testing…'); try{ const r = await aiComplete('Reply with exactly: OK', 'Test', {max:20}); toast(/ok/i.test(r)?`${aiName()} is connected`:`${aiName()} replied: ${r.slice(0,40)}`); }catch(e){ toast(e.message||String(e)); } },
   waFee: d => { const s=stu(d.id); openWA(s.parentPhone, feeReminder(s, d.m)); (s.reminded=s.reminded||{})[d.m]=today(); save(); setTimeout(refresh,400); },
+  clearMoved: d => { const l=S.lessons.find(x=>x.id===d.id); if(!l) return; delete l.origDate; delete l.origStart; save(); refresh(); toast('Moved-from note removed'); },
   waBirthday: d => { const s=stu(d.id), b=birthdayInfo(s), first=s.name.split(' ')[0]; const n=b&&b.turns>0&&b.turns<100?b.turns:0;
     const ord = n ? n+(n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'})[n%10]||'th')+' ' : '';
     openWA(s.parentPhone, `Hi${s.parentName?' '+s.parentName:''}, wishing ${first} a very happy ${ord}birthday${b&&b.days>0?' in advance':''}! 🎂 Hope ${first} has a wonderful day.`); },
