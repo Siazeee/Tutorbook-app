@@ -444,7 +444,7 @@ if(!S.settings.aheadFix){ try{ S.lessons.filter(l=>l.status!=='done' && (l.ahead
 if(!S.settings.improveFix){ try{ S.lessons.filter(l=>l.status!=='done' && (l.improve||'').trim() && l.studentIds.length===1).forEach(l=>{ const prev=S.lessons.filter(x=>x.id!==l.id && x.studentIds.length===1 && x.studentIds[0]===l.studentIds[0] && (x.date+x.start)<(l.date+l.start) && (x.improve||'').trim()).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).pop(); if(prev && prev.improve.trim()===l.improve.trim()) l.improve=''; }); }catch(e){} S.settings.improveFix=true; }
 if(!S.settings.aiProvider) S.settings.aiProvider = S.settings.engine==='llm' ? 'webllm' : 'none';
 if(!S.settings.reportMigrated){ S.settings.tone='report'; S.settings.reportMigrated=true; }
-function save(){ try{ if(typeof syncCommission==='function') syncCommission(); }catch(e){} try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Could not save — storage is full'); } }
+function save(){ try{ if(typeof syncCommission==='function') syncCommission(); }catch(e){} try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Could not save — storage is full'); } try{ if(typeof gcalQueue==='function') gcalQueue(); }catch(e){} }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
 /* ---------- Utils ---------- */
@@ -800,6 +800,7 @@ SCREENS.home = () => {
 
   // To do
   const todo = [];
+  if(S.gcal && S.gcal.calId && S.gcal.pending && !(gTok && Date.now()<gTokExp)) todo.push(`<div class="row"><span class="ic brand">${I.cal}</span><div class="grow"><div class="t">Google Calendar changes waiting</div><div class="d">Sign in to update ${esc(S.gcal.email||'your calendar')}</div></div><button class="cta" data-act="gcalSync">Sync</button></div>`);
   S.students.filter(s=>s.active!==false).map(s=>({s,b:birthdayInfo(s,t)})).filter(x=>x.b && x.b.days<=3).sort((a,b)=>a.b.days-b.b.days).forEach(({s,b})=>
     todo.push(`<div class="row"><span class="ic brand">${I.cake}</span><div class="grow"><div class="t">${esc(s.name)}'s birthday ${b.days===0?'is today':b.days===1?'is tomorrow':'on '+esc(fmtDate(b.next))}</div><div class="d">${b.turns>0&&b.turns<100?`Turning ${b.turns}`:esc(b.label)}</div></div>${s.parentPhone?`<button class="cta wa" data-act="waBirthday" data-id="${s.id}">Wish</button>`:''}</div>`));
   S.students.filter(s=>s.active!==false).forEach(s=>[addMonths(ym(t),-1), ym(t)].forEach(m=>{ const f=feeStatus(s,m); if(!owing(f) || f.days===null || f.days>3) return;
@@ -927,6 +928,7 @@ SCREENS.settings = () => {
       <p class="hint">In a student’s profile, choose “Through an agency” and how many of their first lessons are commission. Those lessons are marked automatically.</p>
       ${st.trialOn!==false?`<label class="field"><span>If a student stops after an agency trial, the agency pays me (% of the trial lesson)</span><input class="input" type="number" inputmode="numeric" min="0" max="100" step="5" data-set="trialStopPct" value="${esc(st.trialStopPct??50)}"></label>`:''}`:''}
   </div>
+  ${gcalCard(st)}
   <div class="form-card"><div class="fc-title">${I.move} Rescheduling and relief</div>
     <p class="hint" style="margin:-6px 4px 12px">When you reschedule, you choose who asked. Parent requests count towards the limit below. Your own reschedules and relief lessons are tracked separately.</p>
     <div class="grid2"><label class="field"><span>Parent reschedules allowed</span><input class="input" type="number" inputmode="numeric" min="0" step="1" data-set="parentReschedMax" value="${esc(st.parentReschedMax??1)}"></label>
@@ -942,7 +944,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.0, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.1, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1122,6 +1124,106 @@ function lessonForm(id, preset={}){
     save(); closeSheet(); if(stack.length && stack[stack.length-1].title==='Add') closeSheet(); refresh();
   });
 }
+
+
+/* ---------- Google Calendar sync (one-way: Tutorbook → a "Tutorbook" calendar in the chosen Google account) ---------- */
+const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/userinfo.email';
+const GCAL_TITLE = '{student} – {level} {subject}';
+const GCAL_DESC = 'Level: {level}\nSubject: {subject}\nLocation: {location}\n{relief}\n{moved}';
+const GCAL_FIELDS = [['student','Student names'],['first','First names'],['subject','Subject'],['level','Level'],['location','Location'],['school','School'],['time','Time'],['duration','Duration'],['relief','Relief note'],['moved','Reschedule note'],['status','Completed']];
+const G = () => S.gcal || (S.gcal = {map:{}});
+const gTZ = () => { try{ return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Singapore'; }catch(e){ return 'Asia/Singapore'; } };
+let gTok=null, gTokExp=0, gBusy=false, gTimer=null, gQuiet=false, gMsg='';
+function gcalFill(tpl, l){
+  const stus = l.studentIds.map(stu).filter(Boolean);
+  const v = { student: lessonTitle(l), first: stus.map(x=>firstName(x.name)).join(', ') || lessonTitle(l), subject: l.subject||'', level: l.level||'', location: l.location||'',
+    school: [...new Set(stus.map(x=>x.school).filter(Boolean))].join(', '), time: `${fmtTime(l.start)} – ${fmtTime(endTime(l))}`, duration: durLabel(+l.dur||60),
+    relief: l.relief ? `Relief by ${l.relief.name}` : '', moved: l.origDate ? `Moved from ${fmtDate(l.origDate)}, ${fmtTime(l.origStart)}${l.reschedBy==='parent'?' (parent request)':l.reschedBy==='tutor'?' (by me)':''}` : '',
+    status: l.status==='done' ? 'Completed' : '' };
+  return String(tpl||'').replace(/\{(\w+)\}/g, (m,k)=> k in v ? v[k] : m).split('\n')
+    .map(x=>x.replace(/\(\s*\)|\[\s*\]/g,'').replace(/[ \t]{2,}/g,' ').replace(/^[\s·•|,–-]+|[\s·•|,–-]+$/g,'').trim())
+    .filter(x=>x && !/:\s*$/.test(x)).join('\n'); }
+function gEvent(l){ const st=S.settings, tz=gTZ(), end=toMin(l.start)+(+l.dur||60);
+  const endDate = end>=1440 ? addDays(l.date,1) : l.date;
+  return { summary: gcalFill(st.gcalTitle||GCAL_TITLE, l) || lessonTitle(l), description: gcalFill(st.gcalDesc??GCAL_DESC, l), location: l.location||'',
+    start:{dateTime:`${l.date}T${l.start}:00`, timeZone:tz}, end:{dateTime:`${endDate}T${fromMin(end%1440)}:00`, timeZone:tz},
+    extendedProperties:{private:{tutorbookId:l.id}} }; }
+const gHash = str => { let h=0; for(let i=0;i<str.length;i++) h=(h*31+str.charCodeAt(i))|0; return String(h); };
+function loadGIS(){ if(window.google?.accounts?.oauth2) return Promise.resolve();
+  return loadGIS.p || (loadGIS.p = new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src='https://accounts.google.com/gsi/client'; sc.async=true; sc.onload=()=>res(); sc.onerror=()=>{ loadGIS.p=null; rej(new Error('Google sign-in could not load. Check your internet connection.')); }; document.head.appendChild(sc); })); }
+function gAuth(prompt){ const cid=String(S.settings.gcalClientId||'').trim(); if(!cid) return Promise.reject(new Error('Add your Google Client ID first (see the setup steps).'));
+  return loadGIS().then(()=>new Promise((res,rej)=>{
+    const c = google.accounts.oauth2.initTokenClient({ client_id:cid, scope:GCAL_SCOPE, hint: G().email || String(S.settings.gcalAccount||'').trim() || undefined,
+      callback: r=>{ if(r.error) return rej(new Error(r.error_description||r.error)); gTok=r.access_token; gTokExp=Date.now()+((+r.expires_in||3600)-60)*1000; res(); },
+      error_callback: e=>rej(new Error(e && e.type==='popup_closed' ? 'The Google sign-in window was closed.' : e && e.type==='popup_failed_to_open' ? 'The Google sign-in window was blocked. Allow pop-ups and try again.' : (e&&e.message)||'Google sign-in failed.')) });
+    c.requestAccessToken({prompt: prompt ?? ''}); })); }
+async function gApi(method, path, body, okMissing){
+  const r = await fetch(path.startsWith('http')?path:'https://www.googleapis.com/calendar/v3'+path, {method, headers:{Authorization:'Bearer '+gTok, 'Content-Type':'application/json'}, body: body?JSON.stringify(body):undefined});
+  if(r.status===401){ gTok=null; throw new Error('AUTH'); }
+  if((r.status===404||r.status===410) && okMissing) return null;
+  if(!r.ok){ let m=''; try{ m=(await r.json()).error?.message||''; }catch(e){} const err=new Error(m||`Google Calendar error ${r.status}`); err.status=r.status; throw err; }
+  return r.status===204 ? {} : r.json(); }
+const gSave = () => { gQuiet=true; save(); gQuiet=false; };
+const gStatus = t => { gMsg=t; const el=document.getElementById('gcalStatus'); if(el) el.textContent=t; };
+async function gcalSync(interactive, prompt){
+  if(gBusy) return; const g=G(); gBusy=true; gStatus('Syncing with Google Calendar…');
+  try{
+    if(!gTok || Date.now()>gTokExp){ if(!interactive) throw new Error('AUTH'); await gAuth(prompt); }
+    if(!g.email){ try{ const u=await gApi('GET','https://www.googleapis.com/oauth2/v3/userinfo'); g.email=u.email||''; }catch(e){ if(e.message==='AUTH') throw e; } }
+    const calName = String(S.settings.gcalCalName||'').trim() || 'Tutorbook';
+    if(g.calId){ const c=await gApi('GET',`/calendars/${encodeURIComponent(g.calId)}`,null,true); if(!c){ g.calId=''; g.map={}; } else if(c.summary!==calName) await gApi('PATCH',`/calendars/${encodeURIComponent(g.calId)}`,{summary:calName}); }
+    if(!g.calId){ const c=await gApi('POST','/calendars',{summary:calName, timeZone:gTZ(), description:'Lessons from Tutorbook. Changes made here are replaced at the next sync.'}); g.calId=c.id; g.map={}; }
+    const cal = `/calendars/${encodeURIComponent(g.calId)}/events`, from = addDays(today(),-60);
+    let add=0, upd=0, del=0;
+    for(const [lid,ev] of Object.entries(g.map)){ const l=lessonById(lid); if(!l || l.status==='cancelled'){ await gApi('DELETE',`${cal}/${encodeURIComponent(ev.id)}`,null,true); delete g.map[lid]; del++; } }
+    for(const l of S.lessons.filter(x=>x.status!=='cancelled' && (x.date>=from || g.map[x.id]))){
+      const body=gEvent(l), h=gHash(JSON.stringify(body)), m=g.map[l.id]; if(m && m.h===h) continue;
+      if(m){ const r=await gApi('PUT',`${cal}/${encodeURIComponent(m.id)}`,body,true); if(r){ m.h=h; upd++; continue; } }
+      const r=await gApi('POST',cal,body); g.map[l.id]={id:r.id,h}; add++; }
+    g.lastSync=Date.now(); g.pending=false; gSave();
+    gStatus(`Synced ${new Date(g.lastSync).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}${add||upd||del?`: ${[add&&`${add} added`,upd&&`${upd} updated`,del&&`${del} removed`].filter(Boolean).join(', ')}`:', everything up to date'}.`);
+    if(interactive) toast('Google Calendar synced');
+  }catch(e){ g.pending=true; gSave(); gStatus(e.message==='AUTH' ? 'Google sign-in has expired. Tap Sync now to continue.' : `Couldn’t sync: ${e.message}`); if(interactive && e.message!=='AUTH') toast('Google Calendar sync failed'); }
+  finally{ gBusy=false; if(view.tab==='settings') render(); } }
+function gcalQueue(){ if(gQuiet) return; const g=S.gcal; if(!g || !g.calId || S.settings.gcalAuto===false) return; g.pending=true;
+  clearTimeout(gTimer); gTimer=setTimeout(()=>{ if(gTok && Date.now()<gTokExp) gcalSync(false); }, 3000); }
+function icsExport(){ const esc2=x=>String(x||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/([,;])/g,'\\$1');
+  const stamp=d=>d.replace(/-/g,''), dt=(d,t)=>`${stamp(d)}T${t.replace(':','')}00`, now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const ev=S.lessons.filter(l=>l.status!=='cancelled' && l.date>=addDays(today(),-30)).map(l=>{ const e=gEvent(l), end=toMin(l.start)+(+l.dur||60);
+    return ['BEGIN:VEVENT',`UID:${l.id}@tutorbook`,`DTSTAMP:${now}`,`DTSTART;TZID=${gTZ()}:${dt(l.date,l.start)}`,`DTEND;TZID=${gTZ()}:${dt(end>=1440?addDays(l.date,1):l.date, fromMin(end%1440))}`,`SUMMARY:${esc2(e.summary)}`,e.description?`DESCRIPTION:${esc2(e.description)}`:'',l.location?`LOCATION:${esc2(l.location)}`:'','END:VEVENT'].filter(Boolean).join('\r\n'); });
+  shareOrDownload(`tutorbook-lessons-${today()}.ics`, ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tutorbook//EN','CALSCALE:GREGORIAN',`X-WR-CALNAME:${String(S.settings.gcalCalName||'Tutorbook')}`,...ev,'END:VCALENDAR'].join('\r\n'), 'text/calendar'); }
+function gcalPreviewLesson(){ const t=today(); return S.lessons.filter(l=>l.status!=='cancelled' && l.date>=t).sort(sortL)[0] || S.lessons.filter(l=>l.status!=='cancelled').sort(sortL).slice(-1)[0] || null; }
+function gcalCard(st){ const g=G(), on=!!g.calId, pl=gcalPreviewLesson(), prevT = pl ? (gcalFill(st.gcalTitle||GCAL_TITLE,pl)||lessonTitle(pl)) : 'Add a lesson to see a preview', prevD = pl ? gcalFill(st.gcalDesc??GCAL_DESC,pl) : '';
+  if(st.gcalClientId && !window.google?.accounts) loadGIS().catch(()=>{});
+  return `<div class="form-card"><div class="fc-title">${I.cal} Google Calendar</div>
+    ${on ? `<div class="row" style="padding:4px 2px 12px"><span class="ic mint">${I.check}</span><div class="grow"><div class="t">Syncing to ${esc(g.email||'your Google account')}</div><div class="d" id="gcalStatus" style="white-space:normal">${esc(gMsg || (g.pending?'Changes waiting to sync.':g.lastSync?`Last synced ${fmtDate(ds(new Date(g.lastSync)))}, ${new Date(g.lastSync).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}.`:'Not synced yet.'))}</div></div></div>
+      <div class="btns" style="margin-bottom:12px"><button class="btn sm" data-act="gcalSync" ${gBusy?'disabled':''}>Sync now</button><button class="btn sm ghost" data-act="gcalSwitch">Switch account</button></div>
+      <button class="set-row" style="width:100%;padding:4px 4px 12px" data-act="toggleSet" data-id="gcalAuto"><div style="flex:1;text-align:left"><b>Sync changes automatically</b><div class="muted small">While the app is open and you’re signed in</div></div><span class="pill ${st.gcalAuto!==false?'mint':''}">${st.gcalAuto!==false?'On':'Off'}</span></button>`
+    : `<p class="hint" style="margin:-6px 4px 12px">Tutorbook adds your lessons to a separate “${esc(st.gcalCalName||'Tutorbook')}” calendar in the Google account you choose, and keeps it updated when lessons change, move or are cancelled. It can’t see or change your other calendars.</p>
+      <label class="field"><span>Google account to sync to (optional)</span><input class="input" type="email" data-set="gcalAccount" value="${esc(st.gcalAccount||'')}" placeholder="e.g. you@gmail.com" autocomplete="email"></label>
+      <p class="hint" style="margin:-4px 4px 12px">Google asks you to pick the account when you connect. Entering an email here just selects it for you.</p>
+      <p class="hint" id="gcalStatus" style="margin:0 4px 10px;color:var(--coral)">${esc(gMsg)}</p>
+      <button class="btn block" style="margin-bottom:14px" data-act="gcalConnect">${I.cal} Connect Google Calendar</button>`}
+    <span class="label" style="margin-top:4px">Event title format</span>
+    <input class="input gtpl" data-set="gcalTitle" id="gcalTitle" value="${esc(st.gcalTitle||GCAL_TITLE)}" autocomplete="off">
+    <span class="label">Event details format</span>
+    <textarea class="input gtpl" rows="5" data-set="gcalDesc" id="gcalDesc">${esc(st.gcalDesc??GCAL_DESC)}</textarea>
+    <p class="hint" style="margin:8px 4px 6px">Tap to insert into the box you last tapped. Empty fields and empty “Label:” lines are left out.</p>
+    <div class="chips" style="margin-bottom:12px">${GCAL_FIELDS.map(([k,lab])=>`<button type="button" class="chip" data-act="gcalInsert" data-v="{${k}}">${lab}</button>`).join('')}</div>
+    <div class="card pad" style="margin-bottom:12px;border-color:var(--gold-line)"><div class="sub small">Preview${pl?`: ${esc(fmtDate(pl.date))}, ${fmtTime(pl.start)}`:''}</div><div style="font-weight:700;margin:2px 0 4px" id="gcalPrevT">${esc(prevT)}</div><div class="muted small" id="gcalPrevD" style="white-space:pre-line">${esc(prevD)}</div></div>
+    <div class="grid2"><label class="field"><span>Calendar name</span><input class="input" data-set="gcalCalName" value="${esc(st.gcalCalName||'Tutorbook')}"></label>
+    <div class="field"><span>&nbsp;</span><button class="btn soft block" type="button" data-act="gcalReset" style="height:49px">Reset format</button></div></div>
+    <details class="gsetup" ${st.gcalClientId?'':'open'}><summary style="cursor:pointer;font-weight:600;padding:6px 4px">Setup: Google Client ID ${st.gcalClientId?'<span class="pill mint">Added</span>':''}</summary>
+      <ol class="hint" style="margin:6px 4px 10px;padding-left:18px;line-height:1.6">
+        <li>Open console.cloud.google.com and create a project (any name).</li>
+        <li>Go to APIs &amp; Services → Library, search “Google Calendar API” and enable it.</li>
+        <li>Go to OAuth consent screen: choose External, fill in the app name and your email, then add your Google account under Test users.</li>
+        <li>Go to Credentials → Create credentials → OAuth client ID → Web application. Under Authorised JavaScript origins add <b>${esc(location.origin.startsWith('http')?location.origin:'https://siazeee.github.io')}</b>.</li>
+        <li>Copy the Client ID (it ends in .apps.googleusercontent.com) and paste it below.</li></ol>
+      <label class="field"><span>Google Client ID</span><input class="input" data-set="gcalClientId" value="${esc(st.gcalClientId||'')}" placeholder="123…apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label></details>
+    <button class="set-row" style="width:100%;padding:10px 4px 4px" data-act="icsExport"><span class="ic brand">${I.download}</span><div style="flex:1;text-align:left"><b>Download calendar file (.ics)</b><div class="muted small">A one-off copy for Apple Calendar, Outlook or Google. Doesn’t update by itself.</div></div>${I.chev}</button>
+    ${on?`<button class="set-row danger-row" style="width:100%;padding:10px 4px 4px" data-act="gcalDisconnect"><span class="ic coral">${I.x}</span><div style="flex:1;text-align:left"><b>Stop syncing</b><div class="muted small">The calendar stays in Google until you delete it there</div></div></button>`:''}
+  </div>`; }
 
 /* ---------- Reschedule policy and relief ---------- */
 const reschedPeriod = () => S.settings.reschedPer || 'month';
@@ -1844,6 +1946,16 @@ const ACT = {
   clearMoved: d => { const l=S.lessons.find(x=>x.id===d.id); if(!l) return; delete l.origDate; delete l.origStart; delete l.reschedLog; delete l.reschedBy; save(); refresh(); toast('Reschedule removed'); },
   clearRelief: async d => { const l=S.lessons.find(x=>x.id===d.id); if(!l||!(await ask(`Remove the relief by ${l.relief?.name||'co-tutor'}? You’ll be shown as teaching this lesson.`,'Remove relief'))) return; delete l.relief; save(); refresh(); toast('Relief removed'); },
   relief: d => rescheduleSheet(d.id,'relief'),
+  gcalConnect: () => { gMsg=''; gcalSync(true, 'select_account'); },
+  gcalSync: () => gcalSync(true),
+  gcalSwitch: async () => { if(!(await ask('Switch to another Google account? Lessons already in the current account stay there. Tutorbook will create a new calendar in the account you pick.','Switch account'))) return;
+    try{ gTok && window.google?.accounts?.oauth2.revoke(gTok, ()=>{}); }catch(e){} gTok=null; S.gcal={map:{}}; S.settings.gcalAccount=''; gMsg=''; gSave(); render(); gcalSync(true,'select_account'); },
+  gcalDisconnect: async () => { if(!(await ask('Stop syncing with Google Calendar? The Tutorbook calendar and its events stay in Google until you delete them there.','Stop syncing','danger'))) return;
+    try{ gTok && window.google?.accounts?.oauth2.revoke(gTok, ()=>{}); }catch(e){} gTok=null; S.gcal={map:{}}; gMsg=''; gSave(); render(); toast('Stopped syncing'); },
+  gcalInsert: d => { const f=document.getElementById(window.__gtplLast||'gcalTitle'); if(!f) return; const a=f.selectionStart??f.value.length, b=f.selectionEnd??a;
+    f.value = f.value.slice(0,a) + d.v + f.value.slice(b); f.focus(); f.setSelectionRange(a+d.v.length, a+d.v.length); f.dispatchEvent(new Event('input',{bubbles:true})); },
+  gcalReset: () => { S.settings.gcalTitle=GCAL_TITLE; S.settings.gcalDesc=GCAL_DESC; save(); render(); toast('Format reset'); },
+  icsExport: () => icsExport(),
   waBirthday: d => { const s=stu(d.id), b=birthdayInfo(s), first=s.name.split(' ')[0]; const n=b&&b.turns>0&&b.turns<100?b.turns:0;
     const ord = n ? n+(n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'})[n%10]||'th')+' ' : '';
     openWA(s.parentPhone, `Hi${s.parentName?' '+s.parentName:''}, wishing ${first} a very happy ${ord}birthday${b&&b.days>0?' in advance':''}! 🎂 Hope ${first} has a wonderful day.`); },
@@ -1885,11 +1997,13 @@ document.addEventListener('click', e=>{
   const fn = ACT[el.dataset.act]; if(fn) fn(el.dataset);
 });
 let bindT;
+document.addEventListener('focusin', e=>{ if(e.target.classList && e.target.classList.contains('gtpl')) window.__gtplLast=e.target.id; });
 document.addEventListener('input', e=>{
   const t=e.target;
   if(t.dataset.bind){ const [id,k]=t.dataset.bind.split('.'); const l=lessonById(id); if(l){ l[k]=t.value; clearTimeout(bindT); bindT=setTimeout(()=>{save(); render();},500); } }
   else if(t.dataset.sbind){ const [id,k]=t.dataset.sbind.split('.'); const s=stu(id); if(s){ s[k]=t.value; clearTimeout(bindT); bindT=setTimeout(save,400); } }
-  else if(t.dataset.set && t.tagName!=='SELECT'){ S.settings[t.dataset.set]=t.value.trim(); save(); }
+  else if(t.dataset.set && t.tagName!=='SELECT'){ S.settings[t.dataset.set] = t.tagName==='TEXTAREA' ? t.value : t.value.trim(); save();
+    if(t.classList.contains('gtpl')){ const pl=gcalPreviewLesson(); if(pl){ const a=$('#gcalPrevT'), b=$('#gcalPrevD'); if(a) a.textContent=gcalFill(S.settings.gcalTitle||GCAL_TITLE,pl)||lessonTitle(pl); if(b) b.textContent=gcalFill(S.settings.gcalDesc??GCAL_DESC,pl); } } }
   else if(t.id==='q'){ view.q=t.value; const q=t.value.toLowerCase().trim(); $$('#slist .scard, #slist2 .scard').forEach(r=>r.style.display = !q || r.dataset.q.includes(q) ? '' : 'none'); }
 });
 document.addEventListener('change', e=>{ if(e.target.dataset.set && e.target.tagName==='SELECT'){ S.settings[e.target.dataset.set]=e.target.value; save(); render(); } });
