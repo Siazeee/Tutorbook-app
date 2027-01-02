@@ -745,7 +745,8 @@ function statusPills(l){
   if(l.status==='done'){ const uns=l.studentIds.filter(id=>needsUpdate(l,id)).length; p.push(uns?`<span class="pill brand">${I.send} Update to send</span>`:`<span class="pill mint">${I.check} Done</span>`); }
   else if(l.status==='cancelled') p.push('<span class="pill coral">Cancelled</span>');
   else if(isPast(l)) p.push('<span class="pill amber">Add notes</span>');
-  if(l.origDate && l.status!=='cancelled') p.push(`<span class="pill brand">Moved from ${fmtDate(l.origDate)}</span>`);
+  if(l.origDate && l.status!=='cancelled') p.push(`<span class="pill brand">Moved from ${fmtDate(l.origDate)}${l.reschedBy==='parent'?' (parent)':l.reschedBy==='tutor'?' (me)':''}</span>`);
+  if(l.relief && l.status!=='cancelled') p.push(`<span class="pill">Relief: ${esc(l.relief.name)}</span>`);
   const bt=lessonBilling(l); if(bt==='trial') p.push('<span class="pill brand">Trial</span>'); if(bt==='commission') p.push('<span class="pill amber">Agency</span>');
   return p;
 }
@@ -926,6 +927,11 @@ SCREENS.settings = () => {
       <p class="hint">In a student’s profile, choose “Through an agency” and how many of their first lessons are commission. Those lessons are marked automatically.</p>
       ${st.trialOn!==false?`<label class="field"><span>If a student stops after an agency trial, the agency pays me (% of the trial lesson)</span><input class="input" type="number" inputmode="numeric" min="0" max="100" step="5" data-set="trialStopPct" value="${esc(st.trialStopPct??50)}"></label>`:''}`:''}
   </div>
+  <div class="form-card"><div class="fc-title">${I.move} Rescheduling and relief</div>
+    <p class="hint" style="margin:-6px 4px 12px">When you reschedule, you choose who asked. Parent requests count towards the limit below. Your own reschedules and relief lessons are tracked separately.</p>
+    <div class="grid2"><label class="field"><span>Parent reschedules allowed</span><input class="input" type="number" inputmode="numeric" min="0" step="1" data-set="parentReschedMax" value="${esc(st.parentReschedMax??1)}"></label>
+    <label class="field"><span>Per</span><select class="input" data-set="reschedPer">${[['month','Month'],['term','School term (3 months)'],['year','Year']].map(([v,lab])=>`<option value="${v}" ${(st.reschedPer||'month')===v?'selected':''}>${lab}</option>`).join('')}</select></label></div>
+    <label class="field"><span>Co-tutors who can relieve your classes (separate with commas)</span><input class="input" data-set="coTutors" value="${esc(st.coTutors||'')}" placeholder="e.g. Mr Tan, Ms Lee"></label></div>
   <div class="form-card"><div class="fc-title">${I.spark} New school year</div>
     <p class="hint" style="margin:-6px 4px 12px">Every January, Tutorbook suggests each student’s next level (P5 to P6, P6 to S1 and so on) for you to check before anything changes.</p>
     <button class="set-row" style="width:100%;padding:4px 4px 12px" data-act="toggleAutoLevel"><div style="flex:1;text-align:left"><b>Suggest new levels in January</b></div><span class="pill ${st.autoLevel!==false?'mint':''}">${st.autoLevel!==false?'On':'Off'}</span></button>
@@ -936,7 +942,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.9.1, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.0, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1005,7 +1011,7 @@ function lessonSheet(id){
     const allMarked = stus.length && stus.every(s=>att[s.id]); const hasNotes = !!(l.covered||'').trim();
     let h = `<div class="s-hero" style="--c:${m.c}">${glyph(l.subject)}<h2>${esc(lessonTitle(l))}</h2>
       <div class="kv"><span>${I.cal}${esc(fmtDate(l.date,true))}</span><span>${I.clock}${fmtTime(l.start)} – ${fmtTime(endTime(l))} (${durLabel(l.dur)})</span>${l.location?`<span>${I.pin}${esc(l.location)}</span>`:''}</div>
-      <div class="pills" style="margin-top:12px"><span class="pill">${esc([l.level,l.subject].filter(Boolean).join(' ')||'Lesson')}</span>${l.status==='done'?'<span class="pill">✓ Completed</span>':l.status==='cancelled'?'<span class="pill">Cancelled</span>':''}${l.origDate?`<span class="pill" style="padding-right:3px">Moved from ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}<button type="button" data-act="clearMoved" data-id="${l.id}" aria-label="Remove the moved-from note" style="width:20px;height:20px;display:grid;place-items:center;border-radius:999px;margin-left:2px">${I.x}</button></span>`:''}${lessonBilling(l)==='trial'?`<span class="pill">${stus.length===1&&stus[0].trialOutcome==='stopped'&&isAgencyTrial(stus[0],l)?`Trial, ${+S.settings.trialStopPct||0}% from agency`:`Trial lesson${S.settings.trialMode==='free'?', free':''}`}</span>`:''}${lessonBilling(l)==='commission'?`<span class="pill">Agency lesson${S.settings.commPayer==='me'?'':', not billed'}</span>`:''}</div></div>
+      <div class="pills" style="margin-top:12px"><span class="pill">${esc([l.level,l.subject].filter(Boolean).join(' ')||'Lesson')}</span>${l.status==='done'?'<span class="pill">✓ Completed</span>':l.status==='cancelled'?'<span class="pill">Cancelled</span>':''}${l.relief?`<span class="pill brand" style="padding-right:3px">${I.users}Relief: ${esc(l.relief.name)}<button type="button" data-act="clearRelief" data-id="${l.id}" aria-label="Remove relief" style="width:20px;height:20px;display:grid;place-items:center;border-radius:999px;margin-left:2px">${I.x}</button></span>`:''}${l.origDate?`<span class="pill" style="padding-right:3px">Moved from ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}${l.reschedBy?` (${l.reschedBy==='parent'?'parent request':'by me'})`:''}<button type="button" data-act="clearMoved" data-id="${l.id}" aria-label="Remove the moved-from note" style="width:20px;height:20px;display:grid;place-items:center;border-radius:999px;margin-left:2px">${I.x}</button></span>`:''}${lessonBilling(l)==='trial'?`<span class="pill">${stus.length===1&&stus[0].trialOutcome==='stopped'&&isAgencyTrial(stus[0],l)?`Trial, ${+S.settings.trialStopPct||0}% from agency`:`Trial lesson${S.settings.trialMode==='free'?', free':''}`}</span>`:''}${lessonBilling(l)==='commission'?`<span class="pill">Agency lesson${S.settings.commPayer==='me'?'':', not billed'}</span>`:''}</div></div>
       <div class="tiles"><button class="tile" data-act="reschedule" data-id="${l.id}">${I.move}Reschedule</button><button class="tile" data-act="editLesson" data-id="${l.id}">${I.edit}Edit</button>
       ${l.status==='cancelled'?`<button class="tile" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo}Restore</button>`:`<button class="tile danger" data-act="setStatus" data-id="${l.id}" data-v="cancelled">${I.ban}Cancel</button>`}
       ${stus.length===1?`<button class="tile" data-act="openStudent" data-id="${stus[0].id}">${I.user}Student</button>`:''}</div>`;
@@ -1117,22 +1123,68 @@ function lessonForm(id, preset={}){
   });
 }
 
-function rescheduleSheet(id){
+/* ---------- Reschedule policy and relief ---------- */
+const reschedPeriod = () => S.settings.reschedPer || 'month';
+const periodKey = (date, per=reschedPeriod()) => { const y=date.slice(0,4), m=+date.slice(5,7);
+  return per==='year' ? y : per==='term' ? `${y}-T${Math.ceil(m/3)}` : date.slice(0,7); };
+const periodLabel = (date, per=reschedPeriod()) => { const y=date.slice(0,4), m=+date.slice(5,7);
+  return per==='year' ? y : per==='term' ? `Term ${Math.ceil(m/3)} ${y}` : `${MONL[m-1]} ${y}`; };
+const parentLimit = () => { const v=S.settings.parentReschedMax; return v===''||v==null ? 1 : Math.max(0, +v||0); };
+// Every reschedule is logged on the lesson; the period is taken from the lesson's original date
+const reschedsFor = (sid, key, by, skipLesson) => S.lessons.filter(l=>l.studentIds.includes(sid) && l.id!==skipLesson).flatMap(l=>(l.reschedLog||[]).map(r=>({...r,lid:l.id})))
+  .filter(r=>(!by||r.by===by) && (!key || periodKey(r.from.date)===key));
+const coTutors = () => [...new Set([...String(S.settings.coTutors||'').split(',').map(x=>x.trim()).filter(Boolean), ...S.lessons.map(l=>l.relief&&l.relief.name).filter(Boolean)])];
+function addCoTutor(name){ const list=String(S.settings.coTutors||'').split(',').map(x=>x.trim()).filter(Boolean); if(!list.some(x=>x.toLowerCase()===name.toLowerCase())){ list.push(name); S.settings.coTutors=list.join(', '); } }
+
+function rescheduleSheet(id, startMode){
   const l = lessonById(id);
-  openSheet(()=>`<form id="rsForm"><div class="card pad" style="margin-bottom:12px"><div class="sub small">Currently</div><div style="font-weight:700;font-size:17px">${esc(fmtDate(l.date,true))}, ${fmtTime(l.start)}</div>${l.origDate?`<div class="muted small">Originally ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}</div>`:''}</div>
-    <div class="form-card"><div class="fc-title">${I.move} Move to</div>
-    <div class="chips" style="margin-bottom:12px"><button type="button" class="chip" data-shift="1">Next day</button><button type="button" class="chip" data-shift="7">Next week</button><button type="button" class="chip" data-shift="-1">Day before</button></div>
+  const stus = l.studentIds.map(stu).filter(Boolean), lim = parentLimit();
+  const usage = date => stus.map(st=>({st, used: reschedsFor(st.id, periodKey(date), 'parent', l.id).length}));
+  openSheet(()=>`<form id="rsForm"><div class="card pad" style="margin-bottom:12px"><div class="sub small">Currently</div><div style="font-weight:700;font-size:17px">${esc(fmtDate(l.date,true))}, ${fmtTime(l.start)}</div>${l.origDate?`<div class="muted small">Originally ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}</div>`:''}${l.relief?`<div class="muted small">Relief by ${esc(l.relief.name)}</div>`:''}</div>
+    <div class="seg radio"><label><input type="radio" name="mode" value="move" ${startMode!=='relief'?'checked':''}><span>Move lesson</span></label><label><input type="radio" name="mode" value="relief" ${startMode==='relief'?'checked':''}><span>Relief by co-tutor</span></label></div>
+    <div id="rsMove">
+      <span class="label" style="margin-top:0">Who asked to reschedule?</span>
+      <div class="seg radio"><label><input type="radio" name="by" value="parent" checked><span>Parent</span></label><label><input type="radio" name="by" value="tutor"><span>Me</span></label></div>
+      <div id="rsQuota"></div>
+    </div>
+    <div id="rsRelief" hidden><div class="form-card"><div class="fc-title">${I.users} Co-tutor</div>
+      <label class="field"><span>Co-tutor’s name</span><input class="input" name="cotutor" list="coList" value="${esc(l.relief?.name||'')}" placeholder="e.g. Mr Tan" autocomplete="off"></label>
+      <datalist id="coList">${coTutors().map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+      <p class="hint" style="margin:-4px 4px 4px">The lesson stays in your schedule and fees as usual, marked as taught by your co-tutor. Change the time below only if it changes too.</p></div></div>
+    <div class="form-card"><div class="fc-title">${I.cal} <span id="rsWhenTitle">Move to</span></div>
+    <div class="chips" style="margin-bottom:12px" id="rsShift"><button type="button" class="chip" data-shift="1">Next day</button><button type="button" class="chip" data-shift="7">Next week</button><button type="button" class="chip" data-shift="-1">Day before</button></div>
     <div class="grid2"><label class="field"><span>Date</span><input class="input" type="date" name="date" value="${l.date}" required></label><label class="field"><span>Starts</span><input class="input" type="time" name="start" value="${l.start}" required></label></div>
     <div class="grid2"><label class="field"><span>Minutes</span><input class="input" type="number" name="dur" min="15" step="5" value="${l.dur}"></label><label class="field"><span>Location</span><input class="input" name="location" value="${esc(l.location)}"></label></div>
     <label class="field"><span>Reason (saved in private remarks)</span><input class="input" name="reason" placeholder="e.g. School exam week"></label></div>
-    <button class="btn block" type="submit">Move lesson</button></form>`, 'Reschedule', true);
+    <button class="btn block" type="submit" id="rsSubmit">Move lesson</button></form>`, 'Reschedule', true);
   const f=$('#rsForm', topWrap());
+  const sync = () => { const mode=f.mode.value, by=f.by.value;
+    $('#rsMove',f).hidden = mode!=='move'; $('#rsRelief',f).hidden = mode!=='relief'; $('#rsShift',f).hidden = mode!=='move';
+    $('#rsWhenTitle',f).textContent = mode==='move' ? 'Move to' : 'Lesson time';
+    $('#rsSubmit',f).textContent = mode==='move' ? 'Move lesson' : (l.relief?'Save relief':'Arrange relief');
+    const q=$('#rsQuota',f);
+    if(mode!=='move' || by!=='parent' || !stus.length){ q.innerHTML = by==='tutor'&&mode==='move' ? `<p class="hint" style="margin:-4px 4px 14px">Tracked separately. It doesn’t use up the parent’s reschedules.</p>` : ''; return; }
+    const from = l.origDate || l.date, per = periodLabel(from);
+    q.innerHTML = usage(from).map(({st,used})=>{ const over = used>=lim;
+      return `<div class="row" style="padding:10px 12px;margin-bottom:10px;border-radius:16px;background:${over?'var(--coral-soft)':'var(--card)'};border:1px solid ${over?'transparent':'var(--line)'}"><span class="ic ${over?'coral':'mint'}">${I.move}</span><div class="grow"><div class="t">${stus.length>1?esc(firstName(st.name))+': ':''}${over?`Limit reached for ${esc(per)}`:`${used} of ${lim} used for ${esc(per)}`}</div><div class="d" style="white-space:normal">${over?`Already used ${used} parent reschedule${used===1?'':'s'}. Under your policy this lesson can count as conducted, or you can move it anyway.`:`Moving this lesson uses ${used+1} of ${lim}.`}</div></div></div>`; }).join(''); };
+  sync(); f.addEventListener('change', e=>{ if(['mode','by'].includes(e.target.name)) sync(); });
   f.addEventListener('click', e=>{ const b=e.target.closest('[data-shift]'); if(b) f.date.value = addDays(l.date, +b.dataset.shift); });
-  f.addEventListener('submit', e=>{ e.preventDefault(); const fd=new FormData(f);
+  f.addEventListener('submit', async e=>{ e.preventDefault(); const fd=new FormData(f), mode=fd.get('mode');
+    if(mode==='relief'){ const name=String(fd.get('cotutor')||'').trim(); if(!name){ toast('Enter the co-tutor’s name'); f.cotutor.focus(); return; }
+      l.relief = {name, at: today()}; addCoTutor(name);
+      l.date=fd.get('date'); l.start=fd.get('start'); l.dur=+fd.get('dur')||l.dur; l.location=fd.get('location').trim();
+      const r=fd.get('reason').trim(); l.remarks = (l.remarks?l.remarks+'\n':'') + `Relief by ${name}${r?': '+r:''}`;
+      if(l.status==='cancelled') l.status='scheduled'; save(); closeSheet(); refresh(); toast(`Relief by ${name} saved`); return; }
+    const by = fd.get('by'), from = l.origDate || l.date;
+    if(fd.get('date')===l.date && fd.get('start')===l.start){ toast('Pick a new date or time'); return; }
+    const over = by==='parent' && usage(from).some(u=>u.used>=lim);
+    if(over && !(await ask(`The parent has already used ${lim===1?'the 1 reschedule':`all ${lim} reschedules`} allowed for ${periodLabel(from)}. Move this lesson anyway?`,'Move anyway'))) return;
+    l.reschedLog = [...(l.reschedLog||[]), {by, from:{date:l.date,start:l.start}, to:{date:fd.get('date'),start:fd.get('start')}, at:today(), reason:String(fd.get('reason')||'').trim(), over}];
+    l.reschedBy = by;
     if(!l.origDate){ l.origDate=l.date; l.origStart=l.start; }
     l.date=fd.get('date'); l.start=fd.get('start'); l.dur=+fd.get('dur')||l.dur; l.location=fd.get('location').trim();
     if(l.origDate===l.date && l.origStart===l.start){ delete l.origDate; delete l.origStart; }
-    const r=fd.get('reason').trim(); if(r) l.remarks = (l.remarks?l.remarks+'\n':'') + `Rescheduled: ${r}`;
+    const r=fd.get('reason').trim(); l.remarks = (l.remarks?l.remarks+'\n':'') + `Rescheduled (${by==='parent'?'parent request':'by me'})${r?': '+r:''}`;
     if(l.status==='cancelled') l.status='scheduled';
     view.calDay=view.homeDay=l.date; view.calMonth=ym(l.date);
     save(); closeSheet(); refresh(); toast(`Moved to ${fmtDate(l.date)}, ${fmtTime(l.start)}`);
@@ -1271,6 +1323,14 @@ function studentSheet(id){
       <span class="label">Exams and tests</span>
       <div class="card">${(s.exams||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{const d=daysBetween(t,e.date); return `<div class="row"><span class="ic ${d<0?'brand':d<=7?'coral':'amber'}">${I.flag}</span><div class="grow"><div class="t">${esc(e.title)}</div><div class="d">${esc(fmtDate(e.date,true))}</div></div><span class="pill ${d<0?'':d<=7?'coral':'amber'}">${d<0?'Done':d===0?'Today':d+' days'}</span><button class="mini-btn" style="box-shadow:none" data-act="delExam" data-id="${s.id}" data-eid="${e.id}" aria-label="Remove exam">${I.x}</button></div>`;}).join('')}
         <form id="exForm" data-sid="${s.id}" style="padding:12px 14px;${(s.exams||[]).length?'border-top:1px solid var(--line)':''}"><input class="input" name="title" placeholder="Add an exam, e.g. SA2, WA1, PSLE" required style="background:var(--card-2)"><div style="display:flex;gap:8px;margin-top:8px"><input class="input" type="date" name="date" required style="flex:1;background:var(--card-2)"><button class="btn sm" style="height:49px" type="submit">Add</button></div></form></div>
+      ${(()=>{ const key=periodKey(t), lim=parentLimit(), par=reschedsFor(s.id,key,'parent').length, mine=reschedsFor(s.id,key,'tutor').length;
+        const hist=reschedsFor(s.id,null,null).sort((a,b)=>b.from.date.localeCompare(a.from.date)).slice(0,5);
+        const rel=S.lessons.filter(l=>l.studentIds.includes(s.id) && l.relief && l.status!=='cancelled').sort((a,b)=>b.date.localeCompare(a.date));
+        return `<span class="label">Reschedules and relief</span><div class="card">
+          <div class="row"><span class="ic ${par>=lim?'coral':'mint'}">${I.move}</span><div class="grow"><div class="t">Parent requests: ${par} of ${lim} used</div><div class="d">${esc(periodLabel(t))}${par>=lim?', limit reached':''}</div></div></div>
+          <div class="row"><span class="ic brand">${I.move}</span><div class="grow"><div class="t">Rescheduled by me: ${mine}</div><div class="d">${esc(periodLabel(t))}, doesn’t count towards the limit</div></div></div>
+          ${rel.length?`<div class="row"><span class="ic brand">${I.users}</span><div class="grow"><div class="t">Relief lessons: ${rel.length}</div><div class="d">Latest ${esc(fmtDate(rel[0].date))} by ${esc(rel[0].relief.name)}</div></div></div>`:''}
+          ${hist.map(r=>`<button class="row" data-act="openLesson" data-id="${r.lid}"><span class="ic ${r.by==='parent'?'amber':'brand'}">${I.cal}</span><div class="grow"><div class="t">${esc(fmtDate(r.from.date))} to ${esc(fmtDate(r.to.date))}</div><div class="d">${r.by==='parent'?'Parent request':'By me'}${r.over?', over the limit':''}${r.reason?': '+esc(r.reason):''}</div></div>${I.chev}</button>`).join('')}</div>`; })()}
       <span class="label">Upcoming lessons</span>
       ${up.length? up.map(l=>lessonCard(l,{showDate:true})).join('') : `<div class="soft-empty">None scheduled.</div>`}
       <span class="label">Recent lesson notes</span>
@@ -1396,7 +1456,7 @@ function composeReport(l0, sid, o){
     if(o.improve && lines(l.improve).length){ const im=lines(l.improve); out.push(H('Areas for Improvement')+'\n'+(im.length>1?bl(im):sentence(im[0]))); }
   }
   const plan=[];
-  if(o.nextDate && !/\bnext lesson (is|will be)\b/i.test((l0.next||'')+' '+(l0.ahead||''))){ const nl=nextLessonFor(sid,l); if(nl) plan.push(`Our next lesson is on ${fmtDate(nl.date,true)} at ${fmtTime(nl.start)}${nl.location&&nl.location!==l.location?` (${nl.location})`:''}${nl.origDate?`, rescheduled from ${fmtDate(nl.origDate,true)} at ${fmtTime(nl.origStart)}`:''}`); }
+  if(o.nextDate && !/\bnext lesson (is|will be)\b/i.test((l0.next||'')+' '+(l0.ahead||''))){ const nl=nextLessonFor(sid,l); if(nl) plan.push(`Our next lesson is on ${fmtDate(nl.date,true)} at ${fmtTime(nl.start)}${nl.location&&nl.location!==l.location?` (${nl.location})`:''}${nl.origDate?`, rescheduled from ${fmtDate(nl.origDate,true)} at ${fmtTime(nl.origStart)}`:''}${nl.relief?`. ${nl.relief.name} will be covering this lesson for me`:''}`); }
   if(o.next) plan.push(...lines(l.next));
   if(plan.length) out.push(H('Plan for the Next Lesson')+'\n'+bl(plan));
   const ahead=[];
@@ -1449,6 +1509,7 @@ function compose(lesson, sid, o){
     if(tone==='brief') t = `• Next lesson: ${fmtDate(nl.date)}, ${fmtTime(nl.start)}${nl.origDate?` (moved from ${fmtDate(nl.origDate)} ${fmtTime(nl.origStart)})`:''}`;
     else if(nl.origDate) t += tone==='pro' ? `, rescheduled from ${fmtDate(nl.origDate)} ${fmtTime(nl.origStart)}. Please take note.` : `. Please note it's been moved from ${fmtDate(nl.origDate)} ${fmtTime(nl.origStart)}.`;
     else if(tone!=='brief') t += '.';
+    if(nl.relief) t += tone==='brief' ? ` (relief: ${nl.relief.name})` : tone==='pro' ? ` The lesson will be conducted by ${nl.relief.name}, who will be covering the class.` : ` ${nl.relief.name} will be covering this lesson for me.`;
     body.push(t); } }
   if(o.exam){ const ex = upcomingExams(sid, lesson.date>today()?lesson.date:today(), 60)[0]; if(ex){
     const d = ex.days; const dl = d===0?'today':d===1?'tomorrow':`in ${d} days`;
@@ -1780,7 +1841,9 @@ const ACT = {
   toggleAiAuto: () => { S.settings.aiAuto = S.settings.aiAuto===false; save(); render(); },
   testAI: async () => { toast('Testing…'); try{ const r = await aiComplete('Reply with exactly: OK', 'Test', {max:20}); toast(/ok/i.test(r)?`${aiName()} is connected`:`${aiName()} replied: ${r.slice(0,40)}`); }catch(e){ toast(e.message||String(e)); } },
   waFee: d => { const s=stu(d.id); openWA(s.parentPhone, feeReminder(s, d.m)); (s.reminded=s.reminded||{})[d.m]=today(); save(); setTimeout(refresh,400); },
-  clearMoved: d => { const l=S.lessons.find(x=>x.id===d.id); if(!l) return; delete l.origDate; delete l.origStart; save(); refresh(); toast('Moved-from note removed'); },
+  clearMoved: d => { const l=S.lessons.find(x=>x.id===d.id); if(!l) return; delete l.origDate; delete l.origStart; delete l.reschedLog; delete l.reschedBy; save(); refresh(); toast('Reschedule removed'); },
+  clearRelief: async d => { const l=S.lessons.find(x=>x.id===d.id); if(!l||!(await ask(`Remove the relief by ${l.relief?.name||'co-tutor'}? You’ll be shown as teaching this lesson.`,'Remove relief'))) return; delete l.relief; save(); refresh(); toast('Relief removed'); },
+  relief: d => rescheduleSheet(d.id,'relief'),
   waBirthday: d => { const s=stu(d.id), b=birthdayInfo(s), first=s.name.split(' ')[0]; const n=b&&b.turns>0&&b.turns<100?b.turns:0;
     const ord = n ? n+(n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'})[n%10]||'th')+' ' : '';
     openWA(s.parentPhone, `Hi${s.parentName?' '+s.parentName:''}, wishing ${first} a very happy ${ord}birthday${b&&b.days>0?' in advance':''}! 🎂 Hope ${first} has a wonderful day.`); },
