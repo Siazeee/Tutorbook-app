@@ -249,6 +249,43 @@ svg.i *{stroke-width:1.6}
 .step .num.done{background:var(--mint-soft);border-color:transparent;color:var(--mint)}
 .step h3{font-size:19px;flex:1}
 .step .hint{font-size:13px;color:var(--ink-3)}
+/* subject picker */
+.seg.radio{margin-bottom:14px}
+.seg.radio label{flex:1;position:relative}
+.seg.radio input{position:absolute;inset:0;opacity:0;margin:0}
+.seg.radio span{display:grid;place-items:center;height:36px;border-radius:10px;font-weight:600;font-size:14px;color:var(--ink-3)}
+.seg.radio input:checked+span{background:var(--card-2);color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold-line)}
+.seg.radio input:focus-visible+span{outline:2px solid var(--gold);outline-offset:1px}
+.sp{background:var(--card);border:1px solid var(--line);border-radius:20px;margin-bottom:14px;overflow:hidden}
+.sp-sel{display:flex;flex-wrap:wrap;gap:6px;padding:12px 12px 10px;min-height:52px;align-items:center}
+.sp-tag{display:inline-flex;align-items:center;gap:6px;padding:5px 5px 5px 11px;border-radius:999px;font-size:14px;font-weight:600;color:var(--ink);background:color-mix(in srgb,var(--c) 14%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 42%,transparent)}
+.sp-tag button{width:24px;height:24px;border-radius:999px;display:grid;place-items:center;color:var(--ink-2)}
+.sp-tag button svg{width:13px;height:13px}
+.sp-none{color:var(--ink-3);font-size:14px;padding:0 4px}
+.sp-find{position:relative;padding:0 12px 12px}
+.sp-find svg{position:absolute;left:25px;top:14px;width:18px;height:18px;color:var(--ink-3);pointer-events:none}
+.sp-find .input{padding:11px 12px 11px 40px}
+.sp-add{display:flex;align-items:center;gap:8px;width:calc(100% - 24px);margin:0 12px 12px;padding:11px 12px;border-radius:14px;border:1px dashed var(--gold-line);color:var(--gold);font-weight:600;font-size:14.5px;text-align:left}
+.sp-add svg{width:16px;height:16px}
+.sp-grp{border-top:1px solid var(--line)}
+.sp-grp>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:13px 14px;font-weight:600;font-size:15px;cursor:pointer;color:var(--ink)}
+.sp-grp>summary::-webkit-details-marker{display:none}
+.sp-grp>summary .n{margin-left:auto;font-size:12.5px;font-weight:600;color:var(--gold)}
+.sp-grp>summary .cv{width:16px;height:16px;color:var(--ink-3);transition:transform .18s}
+.sp-grp>summary .cv svg{width:16px;height:16px}
+.sp-grp[open]>summary .cv{transform:rotate(90deg)}
+.sp-opts{padding:0 6px 8px}
+.sp-opt{display:flex;align-items:center;gap:11px;width:100%;min-height:44px;padding:8px 10px;border-radius:12px;font-size:15px;color:var(--ink);text-align:left}
+.sp-opt:active,.sp-opt:hover{background:var(--soft-fill)}
+.sp-opt .dot,.sp-hrow .dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
+.sp-opt .ck{margin-left:auto;width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line-2);display:grid;place-items:center;flex:none;color:transparent}
+.sp-opt .ck svg{width:14px;height:14px}
+.sp-opt[aria-pressed=true] .ck{background:var(--gold);border-color:var(--gold);color:var(--brand-ink)}
+.sp-hrow{display:flex;align-items:center;gap:11px;min-height:44px;padding:6px 10px;font-size:15px;color:var(--ink)}
+.sp-hrow .nm{flex:1;min-width:0}
+.sp-h{width:44px;flex:none;height:32px;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;color:var(--ink-3);background:var(--field);border:1px solid var(--line-2)}
+.sp-h[aria-pressed=true]{color:var(--brand-ink);background:var(--gold);border-color:var(--gold)}
+.sp-empty{padding:4px 14px 14px;color:var(--ink-3);font-size:14px}
 .label{font-size:13px;font-weight:600;color:var(--ink-3);margin:20px 4px 8px;display:block;letter-spacing:.02em}
 
 /* Attendance */
@@ -873,7 +910,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.5, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.6, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1085,9 +1122,10 @@ function studentForm(id){
       ${(()=>{ const lv=normLevel(v.level), known=ALL_LEVELS.includes(lv);
         return `<label class="field"><span>Level</span><select class="input" name="level" id="sfLevel"><option value="" ${!lv?'selected':''} disabled>Choose a level</option>${LEVEL_GROUPS.map(([g,ls])=>`<optgroup label="${g}">${ls.map(x=>`<option value="${x}" ${x===lv?'selected':''}>${x==='Adult'?'Adult':x}</option>`).join('')}</optgroup>`).join('')}<option value="__other" ${lv&&!known?'selected':''}>Other…</option></select></label>
         <label class="field" id="sfLevelOther" ${lv&&!known?'':'hidden'}><span>Level name</span><input class="input" name="levelOther" value="${esc(lv&&!known?v.level:'')}" placeholder="e.g. Poly Year 1"></label>
-        <div id="sfStreamBox" ${isSec(lv)?'':'hidden'}><span class="label" style="margin-top:0">Subject level</span><div class="chips" style="margin-bottom:12px">${STREAMS.map(x=>`<label class="chip"><input type="radio" name="stream" value="${x}" ${(v.stream||'G3')===x?'checked':''}>${x}</label>`).join('')}</div></div>
-        <div id="sfSubjects"></div>
-        <label class="field"><span>Other subjects (optional, separate with commas)</span><input class="input" name="subjectsOther" value="" placeholder="e.g. Scratch, Phonics"></label>`; })()}
+        <div id="sfStreamBox" ${isSec(lv)?'':'hidden'}><span class="label" style="margin-top:0">Subject level</span><div class="seg radio">${STREAMS.map(x=>`<label><input type="radio" name="stream" value="${x}" ${(v.stream||'G3')===x?'checked':''}><span>${x==='International'?'Intl':x}</span></label>`).join('')}</div></div>
+        <span class="label" style="margin-top:0">Subjects</span>
+        <div class="sp" id="sfSubjects"><div class="sp-sel"></div><div class="sp-find">${I.search}<input class="input" type="search" id="spFind" placeholder="Search or add a subject" autocomplete="off" enterkeyhint="done"></div><button type="button" class="sp-add" id="spAdd" hidden></button><div class="sp-list"></div></div>
+        <div id="sfSubjVals"></div>`; })()}
       <label class="field"><span>School (optional)</span><input class="input" name="school" value="${esc(v.school)}"></label>
       <label class="field"><span>Usual location</span><input class="input" name="location" value="${esc(v.location)}" placeholder="e.g. Tampines home, Online"></label></div>
     <div class="form-card"><div class="fc-title">${I.wa} Parent</div>
@@ -1114,20 +1152,59 @@ function studentForm(id){
     ${s?`<div class="card" style="margin-top:18px"><button class="set-row danger-row" style="width:100%" type="button" data-act="deleteStudent" data-id="${s.id}"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left"><b>Delete student</b><div class="muted small">To keep their history, untick “Currently teaching” instead</div></div></button></div>`:''}</form>`, s?'Edit student':'New student', true);
   const sf = $('#stForm', topWrap());
   const ALIAS = {'a-math':'Additional Mathematics','amath':'Additional Mathematics','a math':'Additional Mathematics','add math':'Additional Mathematics','e-math':'Elementary Mathematics','emath':'Elementary Mathematics','e math':'Elementary Mathematics','combined chem':'Combined Chemistry','combined phy':'Combined Physics','combined bio':'Combined Biology','geog':'Geography','lit':'Literature','hcl':'Higher Chinese','d and t':'D&T','design and technology':'D&T','design & technology':'D&T','nutrition and food science':'NFS','principles of accounts':'POA'};
-  let picked = studentSubjects(v).map(x=>ALIAS[x.toLowerCase()]||x); let firstPaint = true;
-  const paintSubjects = () => {
-    const lvSel = sf.level.value, lv = lvSel==='__other' ? sf.levelOther.value : lvSel, stream = (sf.querySelector('input[name=stream]:checked')||{}).value;
-    $('#sfLevelOther',sf).hidden = lvSel!=='__other'; $('#sfStreamBox',sf).hidden = !isSec(lv);
-    const groups = subjectCatalog(lv, stream), allowed = groups.flatMap(g=>g[1]);
-    const box = $('#sfSubjects',sf);
-    if(!firstPaint) picked = [...box.querySelectorAll('input[name=subjects]:checked')].map(x=>x.value).concat(picked.filter(x=>!box.querySelector(`input[name=subjects][value="${CSS.escape(x)}"]`)));
-    const on = x => picked.some(p=>p.toLowerCase()===x.toLowerCase());
-    box.innerHTML = groups.map(([g,list])=>`<span class="label" style="margin-top:${g===groups[0][0]?0:4}px">${groups.length>1?esc(g):'Subjects enrolled'}</span><div class="chips" style="margin-bottom:10px">${list.map(x=>`<label class="chip" style="--c:${subjectColor(x)}"><input type="checkbox" name="subjects" value="${esc(x)}" ${on(x)?'checked':''}><span class="dot"></span>${esc(x)}</label>`).join('')}</div>`).join('');
-    if(firstPaint){ const extra = picked.filter(p=>!allowed.some(a=>a.toLowerCase()===p.toLowerCase())); if(extra.length) sf.subjectsOther.value = extra.join(', '); firstPaint=false; }
-    picked = picked.filter(p=>allowed.some(a=>a.toLowerCase()===p.toLowerCase()));
+  let picked = [...new Set(studentSubjects(v).map(x=>ALIAS[x.toLowerCase()]||x))];
+  const same = (a,b) => a.toLowerCase()===b.toLowerCase();
+  const has = x => picked.some(p=>same(p,x));
+  const spBox = $('#sfSubjects',sf);
+  let groups = [], allowed = [];
+  const curLevel = () => { const lvSel=sf.level.value; return lvSel==='__other' ? sf.levelOther.value : lvSel; };
+  // H1/H2/H3 subjects are shown as one row with level buttons
+  const rowsOf = list => { const rows=[], byBase={};
+    list.forEach(x=>{ const m=x.match(/^(H[123]) (.+)$/); if(!m){ rows.push({name:x}); return; }
+      if(!byBase[m[2]]){ byBase[m[2]]={base:m[2],levels:[]}; rows.push(byBase[m[2]]); } byBase[m[2]].levels.push(m[1]); });
+    return rows; };
+  const paintSel = () => {
+    $('.sp-sel',spBox).innerHTML = picked.length ? picked.map(x=>`<span class="sp-tag" style="--c:${subjectColor(x)}">${esc(x)}<button type="button" data-sprm="${esc(x)}" aria-label="Remove ${esc(x)}">${I.x}</button></span>`).join('') : '<span class="sp-none">No subjects yet. Pick from the list below.</span>';
+    $('#sfSubjVals',sf).innerHTML = picked.map(x=>`<input type="hidden" name="subjects" value="${esc(x)}">`).join('');
+    spBox.querySelectorAll('[data-spv]').forEach(b=>b.setAttribute('aria-pressed', has(b.dataset.spv)));
+    spBox.querySelectorAll('.sp-grp').forEach(g=>{ const n=[...g.querySelectorAll('[data-spv]')].filter(b=>has(b.dataset.spv)).length; $('.n',g).textContent = n?`${n} chosen`:''; });
   };
-  paintSubjects();
-  sf.addEventListener('change', e=>{ if(['level','stream'].includes(e.target.name) || e.target.name==='levelOther') paintSubjects(); });
+  const paintList = () => {
+    const q = $('#spFind',spBox).value.trim().toLowerCase();
+    const html = groups.map(([g,list],gi)=>{
+      const rows = rowsOf(list).filter(r=>!q || (r.name||r.base).toLowerCase().includes(q));
+      if(!rows.length) return '';
+      const body = rows.map(r=> r.name
+        ? `<button type="button" class="sp-opt" data-spv="${esc(r.name)}" style="--c:${subjectColor(r.name)}"><span class="dot"></span><span>${esc(r.name)}</span><span class="ck">${I.check}</span></button>`
+        : `<div class="sp-hrow" style="--c:${subjectColor(r.base)}"><span class="dot"></span><span class="nm">${esc(r.base)}</span>${['H1','H2','H3'].map(h=>r.levels.includes(h)?`<button type="button" class="sp-h" data-spv="${h} ${esc(r.base)}" aria-label="${h} ${esc(r.base)}">${h}</button>`:'<span class="sp-h" style="visibility:hidden" aria-hidden="true"></span>').join('')}</div>`).join('');
+      const open = q || groups.length===1 || rows.some(r=>r.name?has(r.name):r.levels.some(h=>has(h+' '+r.base)));
+      return `<details class="sp-grp" ${open?'open':''}><summary>${esc(groups.length===1?'All subjects':g)}<span class="n"></span><span class="cv">${I.right}</span></summary><div class="sp-opts">${body}</div></details>`;
+    }).join('');
+    $('.sp-list',spBox).innerHTML = html || `<div class="sp-empty">No match in the ${esc(normLevel(curLevel())||'standard')} list.</div>`;
+    const typed = $('#spFind',spBox).value.trim(), addBtn = $('#spAdd',spBox);
+    const exists = typed && (allowed.some(a=>same(a,typed)) || has(typed));
+    addBtn.hidden = !typed || exists; if(!addBtn.hidden) addBtn.innerHTML = `${I.plus}Add “${esc(typed)}” as a subject`;
+    paintSel();
+  };
+  const paintSubjects = (initial) => {
+    const lvSel = sf.level.value, lv = curLevel(), stream = (sf.querySelector('input[name=stream]:checked')||{}).value;
+    $('#sfLevelOther',sf).hidden = lvSel!=='__other'; $('#sfStreamBox',sf).hidden = !isSec(lv);
+    const prevAllowed = allowed;
+    groups = subjectCatalog(lv, stream); allowed = groups.flatMap(g=>g[1]);
+    // drop subjects that belonged to the old list but are not offered now; keep your own added subjects
+    if(!initial) picked = picked.filter(p=>allowed.some(a=>same(a,p)) || !prevAllowed.some(a=>same(a,p)));
+    paintList();
+  };
+  paintSubjects(true);
+  const toggle = x => { picked = has(x) ? picked.filter(p=>!same(p,x)) : [...picked, x]; paintSel(); };
+  const addTyped = () => { const f=$('#spFind',spBox), t=f.value.trim(); if(!t) return;
+    const match = allowed.find(a=>same(a,t)); if(match){ if(!has(match)) toggle(match); } else if(!has(t)) { picked=[...picked,t]; }
+    f.value=''; paintList(); };
+  spBox.addEventListener('click', e=>{ const rm=e.target.closest('[data-sprm]'), opt=e.target.closest('[data-spv]');
+    if(rm){ toggle(rm.dataset.sprm); return; } if(opt){ toggle(opt.dataset.spv); return; } if(e.target.closest('#spAdd')) addTyped(); });
+  $('#spFind',spBox).addEventListener('input', paintList);
+  $('#spFind',spBox).addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); addTyped(); } });
+  sf.addEventListener('change', e=>{ if(['level','stream','levelOther'].includes(e.target.name)) paintSubjects(); });
   sf.levelOther.addEventListener('input', ()=>paintSubjects());
   const hint = () => { const fd=new FormData(sf); const r=+fd.get('rate');
     $('#rateHint',sf).textContent = !r ? '' : fd.get('rateType')==='month' ? `A fixed ${money(r)} each month that has lessons.` : `A 1-hour lesson is ${money(r)}, 1h 30m is ${money(r*1.5)} and 2h is ${money(r*2)}.`; const type=fd.get('payType')||'day'; const m=ym(today()); const day=Math.min(31,Math.max(1,+fd.get('payDay')||1)); const when=fd.get('payWhen');
@@ -1140,7 +1217,7 @@ function studentForm(id){
     d.level = fd.get('level')==='__other' ? String(fd.get('levelOther')||'').trim() : String(fd.get('level')||'').trim();
     if(!d.level){ toast('Choose a level'); return; }
     d.stream = isSec(d.level) ? (fd.get('stream')||'G3') : '';
-    d.subjects=[...new Set([...fd.getAll('subjects'), ...String(fd.get('subjectsOther')||'').split(',').map(x=>x.trim()).filter(Boolean)])]; d.subject=d.subjects[0]||'';
+    d.subjects=[...new Set(fd.getAll('subjects').map(x=>String(x).trim()).filter(Boolean))]; d.subject=d.subjects[0]||'';
     if(!d.subjects.length){ toast('Choose at least one subject'); return; } d.rate = fd.get('rate')===''?'':+fd.get('rate');
     d.updates = !!fd.get('updates');
     if(fd.has('source')){ d.source=fd.get('source'); d.agency=(fd.get('agency')||'').trim(); d.commLessons=fd.get('commLessons')===''?0:Math.max(0,Math.floor(+fd.get('commLessons')||0)); }
