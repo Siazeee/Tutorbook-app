@@ -378,7 +378,7 @@ html[data-theme="light"] .cta.wa, html[data-theme="light"] .btn.wa{color:#fff}
 const KEY = 'tutorbook.v1';
 const DEFAULT = () => ({
   v:1,
-  settings:{ tutorName:'', signOff:'', country:'65', currency:'S$', tone:'report', engine:'compose', llmModel:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', onboarded:false, theme:'dark', accent:'gold', dictLang:'en-SG', updateReminders:true, openUpdateAfter:true, autoLevel:true, levelYear:0, trialOn:true, trialMode:'free', trialRate:'', agencyOn:true, commPayer:'agency', hideInstall:false },
+  settings:{ tutorName:'', signOff:'', country:'65', currency:'S$', tone:'report', engine:'compose', llmModel:'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', onboarded:false, theme:'dark', accent:'gold', dictLang:'en-SG', updateReminders:true, openUpdateAfter:true, autoLevel:true, levelYear:0, trialOn:true, trialMode:'free', trialRate:'', agencyOn:true, commPayer:'agency', trialStopPct:50, hideInstall:false },
   students:[], lessons:[], payments:[]
 });
 let S;
@@ -450,19 +450,29 @@ function upcomingExams(sid, from, within){
 }
 /* Fees */
 const lessonBilling = l => { const b=l.billing||'normal'; if(b==='trial' && S.settings.trialOn===false) return 'normal'; if(b==='commission' && S.settings.agencyOn===false) return 'normal'; return b; };
+const isAgencyTrial = (s, l) => S.settings.agencyOn!==false && S.settings.trialOn!==false && s && s.source==='agency' && lessonBilling(l)==='trial';
+function agencyTrialPay(s, l){
+  let val;
+  if(s.rateType==='month'){ const n=S.lessons.filter(x=>x.studentIds.includes(s.id) && ym(x.date)===ym(l.date) && x.status!=='cancelled').length||1; val=(+s.rate||0)/n; }
+  else val=(+l.dur||0)/60*(+s.rate||0);
+  return Math.round(val*(+S.settings.trialStopPct||0))/100;
+}
+const stoppedTrials = (m) => S.lessons.filter(l=>(!m||ym(l.date)===m) && l.status!=='cancelled' && l.studentIds.length===1).map(l=>({l, s:stu(l.studentIds[0])})).filter(({l,s})=>s && s.trialOutcome==='stopped' && isAgencyTrial(s,l) && l.attendance?.[s.id]!=='absent').sort((a,b)=>sortL(a.l,b.l));
 function feeBreakdown(s, m){
-  const rate=+s.rate||0, out={n:0, mins:0, amount:0, trial:{n:0, mins:0, amount:0}, comm:{n:0, mins:0, value:0, billed:S.settings.commPayer==='me'}};
+  const rate=+s.rate||0, out={n:0, mins:0, amount:0, trial:{n:0, mins:0, amount:0}, comm:{n:0, mins:0, value:0, billed:S.settings.commPayer==='me'}, agency:{n:0, amount:0}};
   S.lessons.filter(l=>l.studentIds.includes(s.id) && ym(l.date)===m && l.status!=='cancelled' && l.attendance?.[s.id]!=='absent').forEach(l=>{
     const mins=+l.dur||0, val=mins/60*rate, b=lessonBilling(l);
-    if(b==='trial'){ const mode=S.settings.trialMode||'free'; const amt = mode==='free' ? 0 : mode==='rate' ? mins/60*(+S.settings.trialRate||0) : val; out.trial.n++; out.trial.mins+=mins; out.trial.amount+=amt; out.amount+=amt; }
+    if(b==='trial' && s.trialOutcome==='stopped' && isAgencyTrial(s,l)){ out.agency.n++; out.agency.amount+=agencyTrialPay(s,l); }
+    else if(b==='trial'){ const mode=S.settings.trialMode||'free'; const amt = mode==='free' ? 0 : mode==='rate' ? mins/60*(+S.settings.trialRate||0) : val; out.trial.n++; out.trial.mins+=mins; out.trial.amount+=amt; out.amount+=amt; }
     else if(b==='commission'){ out.comm.n++; out.comm.mins+=mins; out.comm.value+=val; if(out.comm.billed) out.amount+=val; }
     else { out.n++; out.mins+=mins; out.amount+=val; }
   });
-  const r2 = x => Math.round(x*100)/100; out.amount=r2(out.amount); out.trial.amount=r2(out.trial.amount); out.comm.value=r2(out.comm.value); return out;
+  const r2 = x => Math.round(x*100)/100; out.amount=r2(out.amount); out.trial.amount=r2(out.trial.amount); out.comm.value=r2(out.comm.value); out.agency.amount=r2(out.agency.amount); return out;
 }
 function feeHours(s, m){ const b=feeBreakdown(s,m); return {n:b.n+(b.comm.billed?b.comm.n:0), mins:b.mins+(b.comm.billed?b.comm.mins:0)}; }
 function feeNotes(s, m){ const b=feeBreakdown(s,m), out=[];
   if(b.trial.n) out.push(`${b.trial.n>1?b.trial.n+' trial lessons':'Trial lesson'}: ${b.trial.amount?money(b.trial.amount):'free'}`);
+  if(b.agency.n) out.push(`Trial lesson: ${money(b.agency.amount)} from the agency (${+S.settings.trialStopPct||0}%), not billed to the parent`);
   if(b.comm.n) out.push(`${b.comm.n} agency lesson${b.comm.n>1?'s':''}: ${b.comm.billed?`${money(b.comm.value)} to pay the agency`:'paid to the agency, not billed'}`);
   return out; }
 function syncCommission(){
@@ -736,9 +746,12 @@ SCREENS.payments = () => {
   <section class="hero" style="padding-bottom:20px"><div style="display:flex;justify-content:space-between;align-items:center"><button class="mini-btn" style="background:var(--soft-fill);color:var(--ink);box-shadow:none" data-act="payNav" data-id="-1" aria-label="Previous month">${I.left}</button><div class="date" style="font-size:16px">${fmtMonth(m)}</div><button class="mini-btn" style="background:var(--soft-fill);color:var(--ink);box-shadow:none" data-act="payNav" data-id="1" aria-label="Next month">${I.right}</button></div>
     <div class="big" style="text-align:center;margin-top:14px;font-size:36px">${money(got)}</div><div class="line" style="text-align:center">collected of ${money(due)} expected${od?`, ${od} overdue`:''}</div>${(()=>{ const owe=S.settings.agencyOn!==false&&S.settings.commPayer==='me' ? list.reduce((a,s)=>a+feeBreakdown(s,m).comm.value,0) : 0; return owe?`<div class="line" style="text-align:center;color:var(--amber)">${money(owe)} of this goes to agencies</div>`:''; })()}
     <div class="bar" style="margin-top:16px"><i class="on" style="flex:${Math.max(0.001,Math.min(got,due))}"></i><i style="flex:${Math.max(0.001,due-got)}"></i></div></section>`;
-  if(!list.length) return h + `<div class="soft-empty" style="margin-top:16px">Add students with a fee to track payments here.</div>`;
+  const agencySection = () => { const ag = stoppedTrials(m); if(!ag.length) return ''; { const tot=ag.reduce((a,x)=>a+agencyTrialPay(x.s,x.l),0), got=ag.filter(x=>x.l.agencyPaid).reduce((a,x)=>a+agencyTrialPay(x.s,x.l),0);
+    return `<div class="sec"><h2>From agencies</h2><span class="sub small">${money(got)} of ${money(tot)} received</span></div><div class="card">${ag.map(({l,s})=>`<div class="row"><button style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left" data-act="openLesson" data-id="${l.id}"><span class="ic ${l.agencyPaid?'mint':'amber'}">${I.money}</span><div class="grow" style="min-width:0"><div class="t">${esc(s.agency||'Agency')}: ${money(agencyTrialPay(s,l))}</div><div class="d">${esc(s.name)}, trial ${pd(l.date).getDate()} ${MON[pd(l.date).getMonth()]}, ${+S.settings.trialStopPct||0}%</div></div></button><button class="cta ${l.agencyPaid?'ghost':''}" data-act="agencyPaid" data-id="${l.id}">${l.agencyPaid?'✓ Received':'Mark received'}</button></div>`).join('')}</div>`; } };
+  if(!list.length) return h + (agencySection() || `<div class="soft-empty" style="margin-top:16px">Add students with a fee to track payments here.</div>`);
   h += `<div class="sec"><h2>Students</h2><span class="sub small">Tap to record a payment</span></div>`;
   h += fs.map(({s,f})=>`<button class="scard" data-act="payStudent" data-id="${s.id}">${avatar(s)}<div class="grow"><div class="t">${esc(s.name)}</div><div class="sub small">${f.due?`${money(f.paid)} of ${money(f.due)}`:(s.rate?'No lessons this month':'No fee set')}${s.rate?(s.rateType==='month'?', monthly':`, ${hrsLabel(feeHours(s,m).mins)} at ${money(s.rate)}/hr`):''}</div>${feeNotes(s,m).map(x=>`<div class="muted small">${esc(x)}</div>`).join('')}${s.rate?`<div class="muted small">Pays ${esc(planLabel(s))}${f.dueDate&&f.key!=='paid'?` (${esc(fmtDate(f.dueDate))})`:''}</div>`:''}</div>${feePill(f)}</button>`).join('');
+  h += agencySection();
   return h + `<p class="muted small" style="margin:10px 6px">Hourly fees use the hours of this month’s lessons, leaving out cancelled lessons and absences.</p>`;
 };
 
@@ -785,7 +798,8 @@ SCREENS.settings = () => {
       ${st.trialMode==='rate'?`<label class="field"><span>Trial rate per hour (${esc(st.currency)})</span><input class="input" type="number" inputmode="decimal" step="any" data-set="trialRate" value="${esc(st.trialRate)}"></label>`:''}`:''}
     <button class="set-row" style="width:100%;padding:4px 4px 12px" data-act="toggleSet" data-id="agencyOn"><div style="flex:1;text-align:left"><b>Agency commission lessons</b><div class="muted small">For students found through a tuition agency</div></div><span class="pill ${st.agencyOn!==false?'mint':''}">${st.agencyOn!==false?'On':'Off'}</span></button>
     ${st.agencyOn!==false?`<label class="field"><span>For commission lessons</span><select class="input" data-set="commPayer"><option value="agency" ${st.commPayer!=='me'?'selected':''}>Parent pays the agency (I don’t bill)</option><option value="me" ${st.commPayer==='me'?'selected':''}>Parent pays me (I pay the agency)</option></select></label>
-      <p class="hint">In a student’s profile, choose “Through an agency” and how many of their first lessons are commission. Those lessons are marked automatically.</p>`:''}
+      <p class="hint">In a student’s profile, choose “Through an agency” and how many of their first lessons are commission. Those lessons are marked automatically.</p>
+      ${st.trialOn!==false?`<label class="field"><span>If a student stops after an agency trial, the agency pays me (% of the trial lesson)</span><input class="input" type="number" inputmode="numeric" min="0" max="100" step="5" data-set="trialStopPct" value="${esc(st.trialStopPct??50)}"></label>`:''}`:''}
   </div>
   <div class="form-card"><div class="fc-title">${I.spark} New school year</div>
     <p class="hint" style="margin:-6px 4px 12px">Every January, Tutorbook suggests each student’s next level (P5 to P6, P6 to S1 and so on) for you to check before anything changes.</p>
@@ -797,7 +811,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.1, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.2, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -866,10 +880,15 @@ function lessonSheet(id){
     const allMarked = stus.length && stus.every(s=>att[s.id]); const hasNotes = !!(l.covered||'').trim();
     let h = `<div class="s-hero" style="--c:${m.c}">${glyph(l.subject)}<h2>${esc(lessonTitle(l))}</h2>
       <div class="kv"><span>${I.cal}${esc(fmtDate(l.date,true))}</span><span>${I.clock}${fmtTime(l.start)} – ${fmtTime(endTime(l))} (${durLabel(l.dur)})</span>${l.location?`<span>${I.pin}${esc(l.location)}</span>`:''}</div>
-      <div class="pills" style="margin-top:12px"><span class="pill">${esc([l.level,l.subject].filter(Boolean).join(' ')||'Lesson')}</span>${l.status==='done'?'<span class="pill">✓ Completed</span>':l.status==='cancelled'?'<span class="pill">Cancelled</span>':''}${l.origDate?`<span class="pill">Moved from ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}</span>`:''}${lessonBilling(l)==='trial'?`<span class="pill">Trial lesson${S.settings.trialMode==='free'?', free':''}</span>`:''}${lessonBilling(l)==='commission'?`<span class="pill">Agency lesson${S.settings.commPayer==='me'?'':', not billed'}</span>`:''}</div></div>
+      <div class="pills" style="margin-top:12px"><span class="pill">${esc([l.level,l.subject].filter(Boolean).join(' ')||'Lesson')}</span>${l.status==='done'?'<span class="pill">✓ Completed</span>':l.status==='cancelled'?'<span class="pill">Cancelled</span>':''}${l.origDate?`<span class="pill">Moved from ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}</span>`:''}${lessonBilling(l)==='trial'?`<span class="pill">${stus.length===1&&stus[0].trialOutcome==='stopped'&&isAgencyTrial(stus[0],l)?`Trial, ${+S.settings.trialStopPct||0}% from agency`:`Trial lesson${S.settings.trialMode==='free'?', free':''}`}</span>`:''}${lessonBilling(l)==='commission'?`<span class="pill">Agency lesson${S.settings.commPayer==='me'?'':', not billed'}</span>`:''}</div></div>
       <div class="tiles"><button class="tile" data-act="reschedule" data-id="${l.id}">${I.move}Reschedule</button><button class="tile" data-act="editLesson" data-id="${l.id}">${I.edit}Edit</button>
       ${l.status==='cancelled'?`<button class="tile" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo}Restore</button>`:`<button class="tile danger" data-act="setStatus" data-id="${l.id}" data-v="cancelled">${I.ban}Cancel</button>`}
       ${stus.length===1?`<button class="tile" data-act="openStudent" data-id="${stus[0].id}">${I.user}Student</button>`:''}</div>`;
+    if(stus.length===1 && isAgencyTrial(stus[0], l) && l.status!=='cancelled'){ const s0=stus[0], out=s0.trialOutcome;
+      h += `<div class="card pad" style="margin-top:12px;border-color:var(--gold-line)"><div style="font-weight:700">Agency trial${s0.agency?' with '+esc(s0.agency):''}</div>
+        <div class="sub small" style="margin:2px 0 12px">Is ${esc(firstName(s0.name))} continuing after this trial?</div>
+        <div class="seg"><button class="${out==='continuing'?'on':''}" data-act="trialOutcome" data-id="${s0.id}" data-v="continuing">Continuing</button><button class="${out==='stopped'?'on':''}" data-act="trialOutcome" data-id="${s0.id}" data-v="stopped" data-lid="${l.id}">Didn’t continue</button></div>
+        ${out==='stopped'?`<div class="row" style="padding:12px 2px 0"><span class="ic ${l.agencyPaid?'mint':'amber'}">${I.money}</span><div class="grow"><div class="t">The agency owes you ${money(agencyTrialPay(s0,l))}</div><div class="d">${+S.settings.trialStopPct||0}% of this lesson${l.agencyPaid?`, received ${esc(fmtDate(l.agencyPaid))}`:''}</div></div><button class="cta ${l.agencyPaid?'ghost':''}" data-act="agencyPaid" data-id="${l.id}">${l.agencyPaid?'Undo':'Mark received'}</button></div>`:''}</div>`; }
     let foot = '';
     if(l.status!=='cancelled'){
       h += `<div class="step"><span class="num ${allMarked?'done':''}">${allMarked?'✓':'1'}</span><h3>Attendance</h3></div><div class="card">${stus.map(s=>{const a=att[s.id]; return `<div class="att">${avatar(s)}<div class="nm">${esc(s.name)}</div><div class="att-opts">${[['present','Present','p',I.check],['late','Late','l',I.late],['absent','Absent','a',I.absent]].map(([v,lab,k,ic])=>`<button class="att-b ${k} ${a===v?'on':''}" data-act="att" data-id="${l.id}" data-sid="${s.id}" data-v="${v}" aria-pressed="${a===v}">${ic}${lab}</button>`).join('')}</div></div>`;}).join('') || '<div class="soft-empty">No students on this lesson.</div>'}</div>`;
@@ -1034,7 +1053,7 @@ function studentSheet(id){
     const past = all.filter(l=>l.date<=t && l.status==='done').reverse().slice(0,6);
     const months = [0,-1,-2].map(n=>addMonths(ym(t),n));
     let h = `<div class="s-hero" style="--c:${c}"><div style="display:flex;gap:14px;align-items:center">${avatar(s,'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(s.name)}</h2><div style="opacity:.9">${esc([s.level,s.subject].filter(Boolean).join(' '))}${s.school?', '+esc(s.school):''}</div></div></div>
-      <div class="kv" style="margin-top:14px">${s.source==='agency'&&S.settings.agencyOn!==false?`<span>${I.users}Through ${esc(s.agency||'an agency')}${s.commLessons?`, first ${s.commLessons} lesson${s.commLessons>1?'s':''} are commission`:''}</span>`:''}${s.parentName||s.parentPhone?`<span>${I.phone}${esc([s.parentName,s.parentPhone].filter(Boolean).join(', '))}</span>`:''}${s.location?`<span>${I.pin}${esc(s.location)}</span>`:''}${s.rate?`<span>${I.money}${money(s.rate)} per ${s.rateType==='month'?'month':'hour'}, paid ${esc(planLabel(s))}</span>`:''}</div></div>
+      <div class="kv" style="margin-top:14px">${s.source==='agency'&&S.settings.agencyOn!==false?`<span>${I.users}Through ${esc(s.agency||'an agency')}${s.trialOutcome==='stopped'?', stopped after the trial':s.commLessons?`, first ${s.commLessons} lesson${s.commLessons>1?'s':''} are commission`:''}</span>`:''}${s.parentName||s.parentPhone?`<span>${I.phone}${esc([s.parentName,s.parentPhone].filter(Boolean).join(', '))}</span>`:''}${s.location?`<span>${I.pin}${esc(s.location)}</span>`:''}${s.rate?`<span>${I.money}${money(s.rate)} per ${s.rateType==='month'?'month':'hour'}, paid ${esc(planLabel(s))}</span>`:''}</div></div>
       <div class="tiles"><button class="tile wa" data-act="waBlank" data-id="${s.id}">${I.wa}WhatsApp</button><button class="tile" data-act="newLesson" data-sid="${s.id}">${I.cal}Schedule</button><button class="tile" data-act="payStudent" data-id="${s.id}">${I.money}Fees</button><button class="tile" data-act="editStudent" data-id="${s.id}">${I.edit}Edit</button></div>
       <span class="label">Currently learning</span>
       <textarea class="input" rows="2" data-sbind="${s.id}.learning" placeholder="e.g. Multiplication tables; building the model drawing habit">${esc(s.learning)}</textarea>
@@ -1481,6 +1500,18 @@ const ACT = {
   skipLevels: d => { S.settings.levelYear=+d.id; save(); closeSheet(); toast('Levels left as they are'); },
   reviewLevels: () => levelSheet(new Date().getFullYear()),
   toggleAutoLevel: () => { S.settings.autoLevel = S.settings.autoLevel===false; save(); render(); },
+  trialOutcome: async d => { const s=stu(d.id); if(!s) return;
+    if(d.v==='stopped' && s.trialOutcome!=='stopped'){
+      s.trialOutcome='stopped';
+      const l=lessonById(d.lid), later=S.lessons.filter(x=>x.studentIds.length===1 && x.studentIds[0]===s.id && x.status==='scheduled' && l && (x.date+x.start)>(l.date+l.start));
+      if(l && l.status==='scheduled' && isPast(l)){ l.status='done'; (l.attendance=l.attendance||{})[s.id]=l.attendance[s.id]||'present'; }
+      save(); refresh();
+      if(later.length){ const c=await choose(`${firstName(s.name)} has ${later.length} more lesson${later.length>1?'s':''} scheduled. Cancel ${later.length>1?'them':'it'} and move ${firstName(s.name)} to past students?`, [{label:`Cancel ${later.length} lesson${later.length>1?'s':''}`,cls:'danger'}]);
+        if(c===0){ later.forEach(x=>x.status='cancelled'); s.active=false; save(); refresh(); toast('Lessons cancelled'); } }
+      else if(s.active!==false && await ask(`Move ${firstName(s.name)} to past students?`,'Move to past students')){ s.active=false; save(); refresh(); }
+      return; }
+    s.trialOutcome = d.v==='continuing' ? 'continuing' : undefined; save(); refresh(); },
+  agencyPaid: d => { const l=lessonById(d.id); if(l.agencyPaid) delete l.agencyPaid; else l.agencyPaid=today(); save(); refresh(); if(l.agencyPaid) toast('Marked as received'); },
   setTheme: d => { S.settings.theme=d.id; save(); applyTheme(); refresh(); },
   setAccent: d => { S.settings.accent=d.id; save(); applyTheme(); refresh(); },
   toggleSet: d => { S.settings[d.id] = S.settings[d.id]===false; save(); render(); },
