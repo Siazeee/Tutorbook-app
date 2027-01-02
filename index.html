@@ -357,6 +357,13 @@ html[data-theme="light"]{ color-scheme: light;
   --toast-bg:#1B2233; --toast-ink:#FFFFFF; --placeholder:#A4A9B5; --soft-fill:rgba(27,34,51,.05); --soft-fill-2:rgba(27,34,51,.03); --bar-off:rgba(27,34,51,.09); --stripe:rgba(27,34,51,.012); --x-bg:rgba(255,255,255,.8); --scrim:rgba(20,24,40,.35); --glow-2:rgba(96,120,200,.06); }
 html[data-theme="light"] .mic.on{color:#fff}
 html[data-theme="light"] .cta.wa, html[data-theme="light"] .btn.wa{color:#fff}
+.upd-row{gap:8px}
+.upd-main{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left}
+.upd-main .t,.upd-main .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cta.ghost{background:transparent;color:var(--ink-2);border-color:var(--line-2)}
+.cta.ghost:hover{border-color:var(--gold-line);color:var(--ink)}
+.danger-row b{color:var(--coral);font-weight:600}
+.danger-row:hover{background:var(--coral-soft)}
 </style>
 </head>
 <body>
@@ -663,7 +670,7 @@ SCREENS.home = () => {
   S.lessons.filter(l=>l.status==='scheduled' && isPast(l) && daysBetween(l.date,t)<=21).sort(sortL).reverse().slice(0,5).forEach(l=>
     todo.push(`<button class="row" data-act="openLesson" data-id="${l.id}"><span class="ic amber">${I.note}</span><div class="grow"><div class="t">${esc(lessonTitle(l))}</div><div class="d">${esc(fmtDate(l.date))}, ${fmtTime(l.start)}: attendance and notes missing</div></div><span class="cta">Add notes</span></button>`));
   S.lessons.filter(l=>l.status==='done' && daysBetween(l.date,t)<=10).sort(sortL).reverse().forEach(l=>l.studentIds.forEach(id=>{ const s=stu(id); if(!needsUpdate(l,id) || todo.length>=8) return;
-    todo.push(`<div class="row"><button style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left" data-act="compose" data-id="${l.id}" data-sid="${id}"><span class="ic mint">${I.wa}</span><div class="grow" style="min-width:0"><div class="t">Update ${esc(s.parentName||'parent')}</div><div class="d">${esc(s.name)}, lesson on ${esc(fmtDate(l.date))}</div></div></button><button class="cta" style="background:transparent;color:var(--ink-3);border-color:var(--line-2)" data-act="skipUpdate" data-id="${l.id}" data-sid="${id}" aria-label="Skip this update">Skip</button><button class="cta wa" data-act="compose" data-id="${l.id}" data-sid="${id}">Write</button></div>`); }));
+    todo.push(`<div class="row"><button style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left" data-act="compose" data-id="${l.id}" data-sid="${id}"><span class="ic mint">${I.wa}</span><div class="grow" style="min-width:0"><div class="t">Update ${esc(s.parentName||'parent')}</div><div class="d">${esc(s.name)}, lesson on ${esc(fmtDate(l.date))}</div></div></button><button class="cta ghost" data-act="skipUpdate" data-id="${l.id}" data-sid="${id}" aria-label="Skip this update">Skip</button><button class="cta wa" data-act="compose" data-id="${l.id}" data-sid="${id}">Write</button></div>`); }));
   if(todo.length) h += `<div class="sec"><h2>To do</h2><span class="pill amber">${todo.length}</span></div><div class="card">${todo.join('')}</div>`;
 
   const ex = upcomingExams(null,t,60);
@@ -870,12 +877,16 @@ function lessonSheet(id){
         <label class="field"><span>Looking ahead <small class="muted">(carries over)</small></span><textarea class="input" rows="2" data-bind="${l.id}.ahead" placeholder="e.g. Fractions after Multiplication and Division">${esc(l.ahead)}</textarea></label>
         <label class="field"><span>Private remarks <small class="muted">(e.g. exam, payment, reschedule)</small></span><textarea class="input" rows="2" data-bind="${l.id}.remarks" placeholder="Only shared if you choose to include it">${esc(l.remarks)}</textarea></label></div>`;
       const sentAll = stus.length && stus.every(s=>!needsUpdate({...l,status:'done'}, s.id));
-      h += `<div class="step"><span class="num ${sentAll&&l.status==='done'?'done':''}">${sentAll&&l.status==='done'?'✓':'3'}</span><h3>Parent update</h3></div><div class="card">${stus.map(s=>{const sent=(l.sent||{})[s.id]; return `<button class="row" data-act="compose" data-id="${l.id}" data-sid="${s.id}"><span class="ic mint">${I.wa}</span><div class="grow"><div class="t">${esc(s.parentName||'Parent')} <span class="muted" style="font-weight:500">(${esc(firstName(s.name))})</span></div><div class="d">${s.parentPhone?esc(s.parentPhone):'No WhatsApp number saved'}</div></div>${sent==='skipped'?`<span class="pill">Skipped</span>`:sent?`<span class="pill mint">${I.check} Sent</span>`:!wantsUpdates(s.id)?`<span class="pill">Optional</span>`:`<span class="cta wa">Write</span>`}</button>`;}).join('')}</div>
-      ${stus.some(s=>needsUpdate({...l,status:'done'},s.id))?`<button class="textlink quiet" style="margin-top:12px" data-act="skipUpdate" data-id="${l.id}">${I.ban} No update needed for this lesson</button>`:stus.some(s=>(l.sent||{})[s.id]==='skipped')?`<button class="textlink quiet" style="margin-top:12px" data-act="unskipUpdate" data-id="${l.id}">${I.undo} Undo skip</button>`:''}`;
+      h += `<div class="step"><span class="num ${sentAll&&l.status==='done'?'done':''}">${sentAll&&l.status==='done'?'✓':'3'}</span><h3>Parent update</h3></div><div class="card">${stus.map(s=>{const sent=(l.sent||{})[s.id]; const ids=`data-id="${l.id}" data-sid="${s.id}"`;
+        const acts = sent==='skipped' ? `<span class="pill">Skipped</span><button class="cta ghost" data-act="unskipUpdate" ${ids}>Undo</button>`
+          : sent ? `<span class="pill mint">${I.check} Sent</span><button class="cta ghost" data-act="compose" ${ids}>Resend</button>`
+          : !wantsUpdates(s.id) ? `<span class="pill">Optional</span><button class="cta wa" data-act="compose" ${ids}>Write</button>`
+          : `<button class="cta ghost" data-act="skipUpdate" ${ids} aria-label="Skip the update to ${esc(s.parentName||'this parent')}">Skip</button><button class="cta wa" data-act="compose" ${ids}>Write</button>`;
+        return `<div class="row upd-row"><button class="upd-main" data-act="compose" ${ids}><span class="ic mint">${I.wa}</span><div class="grow"><div class="t">${esc(s.parentName||'Parent')} <span class="muted" style="font-weight:500">(${esc(firstName(s.name))})</span></div><div class="d">${s.parentPhone?esc(s.parentPhone):'No WhatsApp number saved'}</div></div></button>${acts}</div>`;}).join('')}</div>`;
       foot = l.status!=='done' ? `<button class="btn mint block" data-act="complete" data-id="${l.id}">${I.check} Complete lesson${stus.length===1&&wantsUpdates(stus[0].id)&&S.settings.openUpdateAfter!==false?' and write update':''}</button>`
                                : `<div class="btns"><button class="btn ghost" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo} Not completed</button>${stus.length===1?`<button class="btn wa" data-act="compose" data-id="${l.id}" data-sid="${stus[0].id}">${I.wa} Parent update</button>`:''}</div>`;
     }
-    h += `<button class="textlink" style="margin-top:28px" data-act="deleteLesson" data-id="${l.id}">${I.trash} Delete lesson</button>`;
+    h += `<div class="card" style="margin-top:26px"><button class="set-row danger-row" style="width:100%" data-act="deleteLesson" data-id="${l.id}"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left"><b>Delete lesson</b><div class="muted small">Removes this lesson and its notes</div></div></button></div>`;
     return {html:h, foot, hero:true};
   }, ()=>lessonTitle(lessonById(id)||{studentIds:[]}));
 }
@@ -990,7 +1001,7 @@ function studentForm(id){
     <datalist id="lvl2">${['N1','N2','K1','K2','P1','P2','P3','P4','P5','P6','S1','S2','S3','S4','S5','JC1','JC2','Adult'].map(x=>`<option value="${x}">`).join('')}</datalist>
     <datalist id="sub2">${['Math','A-Math','E-Math','Science','English','Chinese','Programming'].map(x=>`<option value="${x}">`).join('')}</datalist>
     <button class="btn block" type="submit">${s?'Save changes':'Add student'}</button>
-    ${s?`<button class="textlink" type="button" data-act="deleteStudent" data-id="${s.id}">${I.trash} Delete student</button>`:''}</form>`, s?'Edit student':'New student', true);
+    ${s?`<div class="card" style="margin-top:18px"><button class="set-row danger-row" style="width:100%" type="button" data-act="deleteStudent" data-id="${s.id}"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left"><b>Delete student</b><div class="muted small">To keep their history, untick “Currently teaching” instead</div></div></button></div>`:''}</form>`, s?'Edit student':'New student', true);
   const sf = $('#stForm', topWrap());
   const hint = () => { const fd=new FormData(sf); const r=+fd.get('rate');
     $('#rateHint',sf).textContent = !r ? '' : fd.get('rateType')==='month' ? `A fixed ${money(r)} each month that has lessons.` : `A 1-hour lesson is ${money(r)}, 1h 30m is ${money(r*1.5)} and 2h is ${money(r*2)}.`; const type=fd.get('payType')||'day'; const m=ym(today()); const day=Math.min(31,Math.max(1,+fd.get('payDay')||1)); const when=fd.get('payWhen');
@@ -1475,7 +1486,7 @@ const ACT = {
     if(l.studentIds.length===1 && needsUpdate(l, l.studentIds[0]) && S.settings.openUpdateAfter!==false) composeSheet(l.id, l.studentIds[0]); else toast('Lesson completed'); },
   usePrevImprove: d => { const l=lessonById(d.id); const pv=prevNote(l,'improve'); if(pv){ l.improve=pv.improve; save(); refresh(); toast('Copied from last lesson'); } },
   skipUpdate: d => { const l=lessonById(d.id); l.sent=l.sent||{}; (d.sid?[d.sid]:l.studentIds).forEach(id=>{ if(!l.sent[id]) l.sent[id]='skipped'; }); save(); refresh(); toast('Update skipped'); },
-  unskipUpdate: d => { const l=lessonById(d.id); Object.keys(l.sent||{}).forEach(id=>{ if(l.sent[id]==='skipped') delete l.sent[id]; }); save(); refresh(); },
+  unskipUpdate: d => { const l=lessonById(d.id); Object.keys(l.sent||{}).forEach(id=>{ if(l.sent[id]==='skipped' && (!d.sid || d.sid===id)) delete l.sent[id]; }); save(); refresh(); },
   setStatus: async d => { const l=lessonById(d.id); if(d.v==='cancelled' && !(await ask('Cancel this lesson? It stays in your calendar, crossed out, and isn’t charged.','Cancel lesson','danger'))) return; l.status=d.v; save(); refresh(); toast(d.v==='cancelled'?'Lesson cancelled':'Lesson updated'); },
   deleteLesson: async d => { const l=lessonById(d.id); const later = l.seriesId ? S.lessons.filter(x=>x.seriesId===l.seriesId && x.date>l.date && x.status==='scheduled').length : 0;
     if(later){ const c = await choose(`Delete this lesson? It’s part of a weekly series with ${later} more lesson${later>1?'s':''} after it.`, [{label:'Delete only this lesson',cls:'danger'},{label:'Delete this and later lessons',cls:'danger'}]); if(c<0) return;
