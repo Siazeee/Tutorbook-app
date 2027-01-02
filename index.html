@@ -462,7 +462,7 @@ if(!S.settings.aheadFix){ try{ S.lessons.filter(l=>l.status!=='done' && (l.ahead
 if(!S.settings.improveFix){ try{ S.lessons.filter(l=>l.status!=='done' && (l.improve||'').trim() && l.studentIds.length===1).forEach(l=>{ const prev=S.lessons.filter(x=>x.id!==l.id && x.studentIds.length===1 && x.studentIds[0]===l.studentIds[0] && (x.date+x.start)<(l.date+l.start) && (x.improve||'').trim()).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).pop(); if(prev && prev.improve.trim()===l.improve.trim()) l.improve=''; }); }catch(e){} S.settings.improveFix=true; }
 if(!S.settings.aiProvider) S.settings.aiProvider = S.settings.engine==='llm' ? 'webllm' : 'none';
 if(!S.settings.reportMigrated){ S.settings.tone='report'; S.settings.reportMigrated=true; }
-function save(){ try{ if(typeof syncCommission==='function') syncCommission(); }catch(e){} try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Could not save — storage is full'); } try{ if(typeof gcalQueue==='function') gcalQueue(); }catch(e){} }
+function save(){ try{ if(typeof syncCommission==='function') syncCommission(); }catch(e){} try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Could not save — storage is full'); } try{ if(typeof gcalQueue==='function') gcalQueue(); }catch(e){} try{ if(typeof cloudQueue==='function') cloudQueue(); }catch(e){} }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
 /* ---------- Utils ---------- */
@@ -946,6 +946,7 @@ SCREENS.settings = () => {
       <p class="hint">In a student’s profile, choose “Through an agency” and how many of their first lessons are commission. Those lessons are marked automatically.</p>
       ${st.trialOn!==false?`<label class="field"><span>If a student stops after an agency trial, the agency pays me (% of the trial lesson)</span><input class="input" type="number" inputmode="numeric" min="0" max="100" step="5" data-set="trialStopPct" value="${esc(st.trialStopPct??50)}"></label>`:''}`:''}
   </div>
+  ${cloudCard(st)}
   ${gcalCard(st)}
   <div class="form-card"><div class="fc-title">${I.move} Rescheduling and relief</div>
     <p class="hint" style="margin:-6px 4px 12px">When you reschedule, you choose who asked. Parent requests count towards the limit below. Your own reschedules and relief lessons are tracked separately.</p>
@@ -962,7 +963,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.2, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.3, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1027,14 +1028,14 @@ function lessonSheet(id){
   const l0=lessonById(id); if(l0) carryForward(l0);
   openSheet(()=>{
     const l = lessonById(id); if(!l) return null;
-    const m = subj(l.subject); const att = l.attendance||{}; const stus = l.studentIds.map(stu).filter(Boolean);
+    const m = subj(l.subject); const att = l.attendance||{}; const shared=!!l.share; const stus = shared ? (l.shareStudents||[]) : l.studentIds.map(stu).filter(Boolean);
     const allMarked = stus.length && stus.every(s=>att[s.id]); const hasNotes = !!(l.covered||'').trim();
     let h = `<div class="s-hero" style="--c:${m.c}">${glyph(l.subject)}<h2>${esc(lessonTitle(l))}</h2>
       <div class="kv"><span>${I.cal}${esc(fmtDate(l.date,true))}</span><span>${I.clock}${fmtTime(l.start)} – ${fmtTime(endTime(l))} (${durLabel(l.dur)})</span>${l.location?`<span>${I.pin}${esc(l.location)}</span>`:''}</div>
       <div class="pills" style="margin-top:12px"><span class="pill">${esc([l.level,l.subject].filter(Boolean).join(' ')||'Lesson')}</span>${l.status==='done'?'<span class="pill">✓ Completed</span>':l.status==='cancelled'?'<span class="pill">Cancelled</span>':''}${l.relief?`<span class="pill brand" style="padding-right:3px">${I.users}Relief: ${esc(l.relief.name)}<button type="button" data-act="clearRelief" data-id="${l.id}" aria-label="Remove relief" style="width:20px;height:20px;display:grid;place-items:center;border-radius:999px;margin-left:2px">${I.x}</button></span>`:''}${l.origDate?`<span class="pill" style="padding-right:3px">Moved from ${esc(fmtDate(l.origDate))}, ${fmtTime(l.origStart)}${l.reschedBy?` (${l.reschedBy==='parent'?'parent request':'by me'})`:''}<button type="button" data-act="clearMoved" data-id="${l.id}" aria-label="Remove the moved-from note" style="width:20px;height:20px;display:grid;place-items:center;border-radius:999px;margin-left:2px">${I.x}</button></span>`:''}${lessonBilling(l)==='trial'?`<span class="pill">${stus.length===1&&stus[0].trialOutcome==='stopped'&&isAgencyTrial(stus[0],l)?`Trial, ${+S.settings.trialStopPct||0}% from agency`:`Trial lesson${S.settings.trialMode==='free'?', free':''}`}</span>`:''}${lessonBilling(l)==='commission'?`<span class="pill">Agency lesson${S.settings.commPayer==='me'?'':', not billed'}</span>`:''}</div></div>
-      <div class="tiles"><button class="tile" data-act="reschedule" data-id="${l.id}">${I.move}Reschedule</button><button class="tile" data-act="editLesson" data-id="${l.id}">${I.edit}Edit</button>
+      ${shared?`<div class="card pad" style="margin-top:12px;border-color:var(--gold-line)"><div style="font-weight:700">Relief lesson for ${esc(l.share.owner||'a co-tutor')}</div><div class="sub small" style="margin-top:2px">Mark attendance and write the notes here. They’re sent back to ${esc(l.share.owner||'them')} when you sync, ready for their parent update.</div></div>`:`<div class="tiles"><button class="tile" data-act="reschedule" data-id="${l.id}">${I.move}Reschedule</button><button class="tile" data-act="editLesson" data-id="${l.id}">${I.edit}Edit</button>
       ${l.status==='cancelled'?`<button class="tile" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo}Restore</button>`:`<button class="tile danger" data-act="setStatus" data-id="${l.id}" data-v="cancelled">${I.ban}Cancel</button>`}
-      ${stus.length===1?`<button class="tile" data-act="openStudent" data-id="${stus[0].id}">${I.user}Student</button>`:''}</div>`;
+      ${stus.length===1?`<button class="tile" data-act="openStudent" data-id="${stus[0].id}">${I.user}Student</button>`:''}</div>`}`;
     if(stus.length===1 && isAgencyTrial(stus[0], l) && l.status!=='cancelled'){ const s0=stus[0], out=s0.trialOutcome;
       h += `<div class="card pad" style="margin-top:12px;border-color:var(--gold-line)"><div style="font-weight:700">Agency trial${s0.agency?' with '+esc(s0.agency):''}</div>
         <div class="sub small" style="margin:2px 0 12px">Is ${esc(firstName(s0.name))} continuing after this trial?</div>
@@ -1053,17 +1054,19 @@ function lessonSheet(id){
         <label class="field"><span>Looking ahead</span><textarea class="input" rows="2" data-bind="${l.id}.ahead" placeholder="e.g. Fractions after Multiplication and Division">${esc(l.ahead)}</textarea></label>
         ${reuseOffer(l,'ahead')}
         <label class="field"><span>Private remarks <small class="muted">(e.g. exam, payment, reschedule)</small></span><textarea class="input" rows="2" data-bind="${l.id}.remarks" placeholder="Only shared if you choose to include it">${esc(l.remarks)}</textarea></label></div>`;
-      const sentAll = stus.length && stus.every(s=>!needsUpdate({...l,status:'done'}, s.id));
+      if(!shared){ const sentAll = stus.length && stus.every(s=>!needsUpdate({...l,status:'done'}, s.id));
       h += `<div class="step"><span class="num ${sentAll&&l.status==='done'?'done':''}">${sentAll&&l.status==='done'?'✓':'3'}</span><h3>Parent update</h3></div><div class="card">${stus.map(s=>{const sent=(l.sent||{})[s.id]; const ids=`data-id="${l.id}" data-sid="${s.id}"`;
         const acts = sent==='skipped' ? `<span class="pill">Skipped</span><button class="cta ghost" data-act="unskipUpdate" ${ids}>Undo</button>`
           : sent ? `<span class="pill mint">${I.check} Sent</span><button class="cta ghost" data-act="compose" ${ids}>Resend</button>`
           : !wantsUpdates(s.id) ? `<span class="pill">Optional</span><button class="cta wa" data-act="compose" ${ids}>Write</button>`
           : `<button class="cta ghost" data-act="skipUpdate" ${ids} aria-label="Skip the update to ${esc(s.parentName||'this parent')}">Skip</button><button class="cta wa" data-act="compose" ${ids}>Write</button>`;
         return `<div class="row upd-row"><button class="upd-main" data-act="compose" ${ids}><span class="ic mint">${I.wa}</span><div class="grow"><div class="t">${esc(s.parentName||'Parent')} <span class="muted" style="font-weight:500">(${esc(firstName(s.name))})</span></div><div class="d">${s.parentPhone?esc(s.parentPhone):'No WhatsApp number saved'}</div></div></button>${acts}</div>`;}).join('')}</div>`;
-      foot = l.status!=='done' ? `<button class="btn mint block" data-act="complete" data-id="${l.id}">${I.check} Complete lesson${stus.length===1&&wantsUpdates(stus[0].id)&&S.settings.openUpdateAfter!==false?' and write update':''}</button>`
+      }
+      if(shared) foot = l.status!=='done' ? `<button class="btn mint block" data-act="complete" data-id="${l.id}">${I.check} Mark as taught</button>` : `<button class="btn ghost block" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo} Not completed</button>`;
+      else foot = l.status!=='done' ? `<button class="btn mint block" data-act="complete" data-id="${l.id}">${I.check} Complete lesson${stus.length===1&&wantsUpdates(stus[0].id)&&S.settings.openUpdateAfter!==false?' and write update':''}</button>`
                                : `<div class="btns"><button class="btn ghost" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo} Not completed</button>${stus.length===1?`<button class="btn wa" data-act="compose" data-id="${l.id}" data-sid="${stus[0].id}">${I.wa} Parent update</button>`:''}</div>`;
     }
-    h += `<div class="card" style="margin-top:26px"><button class="set-row danger-row" style="width:100%" data-act="deleteLesson" data-id="${l.id}"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left"><b>Delete lesson</b><div class="muted small">Removes this lesson and its notes</div></div></button></div>`;
+    if(!shared) h += `<div class="card" style="margin-top:26px"><button class="set-row danger-row" style="width:100%" data-act="deleteLesson" data-id="${l.id}"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left"><b>Delete lesson</b><div class="muted small">Removes this lesson and its notes</div></div></button></div>`;
     return {html:h, foot, hero:true};
   }, ()=>lessonTitle(lessonById(id)||{studentIds:[]}));
 }
@@ -1143,6 +1146,133 @@ function lessonForm(id, preset={}){
   });
 }
 
+
+/* ==========================================================================
+   Online sync (Firebase). All online code lives here; the rest of the app
+   keeps working from the phone's own storage and never talks to the server.
+   Moving to another backend means replacing makeFirebaseAdapter() only.
+   ========================================================================== */
+const FB_VER = '12.15.0';
+const Cloud = { ad:null, user:null, busy:false, msg:'', timer:null, quiet:false, lastPull:0, again:false };
+const C = () => S.cloud || (S.cloud = {h:{}, rel:{}, rh:{}});
+function parseFbConfig(txt){ if(!txt) return null; if(typeof txt==='object') return txt;
+  const m=String(txt).match(/\{[\s\S]*\}/); if(!m) return null;
+  try{ return JSON.parse(m[0]); }catch(e){}
+  try{ return JSON.parse(m[0].replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":').replace(/'/g,'"').replace(/,\s*}/,'}')); }catch(e){ return null; } }
+async function makeFirebaseAdapter(cfg){
+  const B=`https://www.gstatic.com/firebasejs/${FB_VER}/`;
+  const [{initializeApp, getApps}, A, F] = await Promise.all([import(B+'firebase-app.js'), import(B+'firebase-auth.js'), import(B+'firebase-firestore.js')]);
+  const app = getApps().length ? getApps()[0] : initializeApp(cfg), auth=A.getAuth(app), db=F.getFirestore(app);
+  const who = u => u ? {uid:u.uid, email:(u.email||'').toLowerCase(), name:u.displayName||''} : null;
+  try{ await A.getRedirectResult(auth); }catch(e){}
+  return {
+    onUser: cb => A.onAuthStateChanged(auth, u=>cb(who(u))),
+    async signIn(){ const pr=new A.GoogleAuthProvider(); pr.setCustomParameters({prompt:'select_account'});
+      try{ await A.signInWithPopup(auth, pr); }catch(e){ if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code)) await A.signInWithRedirect(auth, pr); else throw e; } },
+    signOut: () => A.signOut(auth),
+    async getAll(uid){ const out={}; for(const c of ['students','lessons','payments','meta']){ const snap=await F.getDocs(F.collection(db,'tutors',uid,c)); snap.forEach(d=>{ out[`${c}/${d.id}`]=d.data().j; }); } return out; },
+    async write(uid, puts, dels){ const ops=[...Object.entries(puts).map(([k,j])=>['set',k,j]), ...dels.map(k=>['del',k])];
+      for(let i=0;i<ops.length;i+=400){ const b=F.writeBatch(db); ops.slice(i,i+400).forEach(([op,k,j])=>{ const [c,id]=k.split('/'); const r=F.doc(db,'tutors',uid,c,id); op==='set' ? b.set(r,{j, u:Date.now()}) : b.delete(r); }); await b.commit(); } },
+    async reliefMine(uid){ const snap=await F.getDocs(F.query(F.collection(db,'relief'), F.where('ownerUid','==',uid))); return snap.docs.map(d=>({id:d.id, ...d.data()})); },
+    async reliefForMe(email){ const snap=await F.getDocs(F.query(F.collection(db,'relief'), F.where('reliefEmail','==',email))); return snap.docs.map(d=>({id:d.id, ...d.data()})); },
+    putRelief: (id, data) => F.setDoc(F.doc(db,'relief',id), data, {merge:true}),
+    delRelief: id => F.deleteDoc(F.doc(db,'relief',id)).catch(()=>{})
+  }; }
+async function cloudInit(){ if(Cloud.ad) return Cloud.ad;
+  let ad;
+  if(window.__cloudAdapter) ad = window.__cloudAdapter; // stand-in backend used by tests
+  else { const cfg=parseFbConfig(S.settings.fbConfig); if(!cfg || !cfg.apiKey || !cfg.projectId) throw new Error('Paste your Firebase config first (see the setup steps).'); ad = await makeFirebaseAdapter(cfg); }
+  Cloud.ad = ad;
+  ad.onUser(u=>{ const was=Cloud.user; Cloud.user=u; if(u){ C().email=u.email; if(!was || was.uid!==u.uid) cloudSync('auto'); } else if(view.tab==='settings') render(); });
+  return ad; }
+const cSave = () => { Cloud.quiet=true; save(); Cloud.quiet=false; };
+const cStatus = t => { Cloud.msg=t; const el=document.getElementById('cloudStatus'); if(el) el.textContent=t; };
+// Everything that belongs to the tutor, as separate records. Device-only things stay off the server.
+function cloudEntities(){ const out={};
+  S.students.forEach(x=>out[`students/${x.id}`]=JSON.stringify(x));
+  S.lessons.filter(l=>!l.share).forEach(x=>out[`lessons/${x.id}`]=JSON.stringify(x));
+  S.payments.forEach(x=>out[`payments/${x.id}`]=JSON.stringify(x));
+  const st={...S.settings}; Object.keys(st).forEach(k=>{ if(k.startsWith('aiKey_')) delete st[k]; }); delete st.fbConfig; out['meta/settings']=JSON.stringify(st);
+  return out; }
+function cloudApply(key, j){ const [c,id]=key.split('/');
+  if(c==='meta'){ if(j==null) return; const keep={}; Object.keys(S.settings).forEach(k=>{ if(k.startsWith('aiKey_')||k==='fbConfig') keep[k]=S.settings[k]; }); S.settings={...JSON.parse(j), ...keep}; return; }
+  const arr = c==='students'?S.students : c==='lessons'?S.lessons : S.payments; const i=arr.findIndex(x=>x.id===id);
+  if(j==null){ if(i>=0) arr.splice(i,1); return; } const v=JSON.parse(j); if(i>=0) arr[i]=v; else arr.push(v); }
+const reliefDocId = l => `${Cloud.user.uid}_${l.id}`;
+const RB_KEYS = ['covered','improve','homework','next','ahead','attendance'];
+const rbOf = l => { const o={}; RB_KEYS.forEach(k=>o[k]=l[k]??(k==='attendance'?{}:'')); o.done=l.status==='done'; return o; };
+function reliefPayload(l){ const stus=l.studentIds.map(stu).filter(Boolean);
+  return { ownerUid:Cloud.user.uid, ownerEmail:Cloud.user.email, ownerName:S.settings.tutorName||Cloud.user.name||Cloud.user.email, reliefEmail:String(l.relief.email||'').trim().toLowerCase(), reliefName:l.relief.name,
+    date:l.date, start:l.start, dur:+l.dur||60, subject:l.subject||'', level:l.level||'', location:l.location||'', status:l.status, title:lessonTitle(l),
+    students: stus.map(x=>({id:x.id, name:x.name, level:levelLabel(x)})), u:Date.now() }; }
+async function cloudSync(mode){ // 'auto' (pull + push), 'manual' (same, with a toast), 'push' (send my changes)
+  if(!Cloud.user) return; if(Cloud.busy){ Cloud.again=true; return; }
+  const ad=Cloud.ad, uid=Cloud.user.uid, c=C(); Cloud.busy=true; cStatus('Syncing…');
+  try{
+    let got=0;
+    if(mode!=='push' || !c.first){
+      const remote = await ad.getAll(uid), cur = cloudEntities();
+      const rKeys = Object.keys(remote), hasLocal = S.students.length || S.lessons.some(l=>!l.share);
+      if(!c.first){ // first sync on this device
+        let pick;
+        if(rKeys.filter(k=>k!=='meta/settings').length && hasLocal) pick = ['merge','cloud','phone'][Math.max(0, await choose('Your account already has Tutorbook data online, and this phone has data too. What should happen?', [{label:'Combine both (recommended)'},{label:'Use the online copy on this phone'},{label:'Replace the online copy with this phone'}]))];
+        else pick = rKeys.length ? 'cloud' : 'phone';
+        if(pick==='cloud'){ S.students=[]; S.lessons=S.lessons.filter(l=>l.share); S.payments=[]; rKeys.forEach(k=>cloudApply(k,remote[k])); }
+        if(pick==='merge') rKeys.forEach(k=>{ if(!(k in cur)) cloudApply(k,remote[k]); });
+        c.h={}; if(pick==='cloud') rKeys.forEach(k=>c.h[k]=gHash(remote[k])); if(pick==='merge') rKeys.forEach(k=>{ if(!(k in cur)) c.h[k]=gHash(remote[k]); });
+        if(pick==='phone'){ const extra=rKeys.filter(k=>!(k in cur)); if(extra.length) await ad.write(uid,{},extra); }
+        c.first=Date.now(); got=1;
+      } else {
+        rKeys.forEach(k=>{ const rh=gHash(remote[k]); if(rh===c.h[k]) return; if(k in cur && c.h[k]!==undefined && gHash(cur[k])!==c.h[k]) return; cloudApply(k,remote[k]); c.h[k]=rh; got++; });
+        Object.keys(c.h).forEach(k=>{ if(k in remote) return; if(k in cur && gHash(cur[k])!==c.h[k]) return; cloudApply(k,null); delete c.h[k]; got++; });
+      }
+    }
+    // send my changes
+    const cur2 = cloudEntities(), puts={}, dels=[];
+    Object.entries(cur2).forEach(([k,j])=>{ if(gHash(j)!==c.h[k]) puts[k]=j; }); Object.keys(c.h).forEach(k=>{ if(!(k in cur2)) dels.push(k); });
+    if(Object.keys(puts).length || dels.length){ await ad.write(uid, puts, dels); Object.entries(puts).forEach(([k,j])=>c.h[k]=gHash(j)); dels.forEach(k=>delete c.h[k]); }
+    // relief lessons I gave to co-tutors
+    const want={}; S.lessons.filter(l=>!l.share && l.relief && l.relief.email && l.status!=='cancelled').forEach(l=>want[reliefDocId(l)]=l);
+    for(const id of Object.keys(c.rel)) if(!want[id]){ await ad.delRelief(id); delete c.rel[id]; }
+    for(const [id,l] of Object.entries(want)){ const pl=reliefPayload(l), h=gHash(JSON.stringify({...pl,u:0})); if(c.rel[id]!==h){ await ad.putRelief(id, pl); c.rel[id]=h; } }
+    let back=0;
+    if(mode!=='push') for(const d of await ad.reliefMine(uid)){ const l=S.lessons.find(x=>!x.share && reliefDocId(x)===d.id); if(!l || !d.rb || (l.reliefBackU||0)>=(d.rb.u||0)) continue;
+      RB_KEYS.forEach(k=>{ if(k==='attendance'){ if(d.rb.attendance && Object.keys(d.rb.attendance).length) l.attendance={...(l.attendance||{}), ...d.rb.attendance}; } else if(String(d.rb[k]||'').trim()) l[k]=d.rb[k]; });
+      if(d.rb.done && l.status==='scheduled') l.status='done'; l.reliefBackU=d.rb.u; back++; }
+    // relief lessons co-tutors gave to me
+    let fresh=0;
+    if(mode!=='push' && Cloud.user.email){ const docs=await ad.reliefForMe(Cloud.user.email), ids=new Set(docs.map(d=>d.id));
+      const before=S.lessons.length; S.lessons = S.lessons.filter(l=>!l.share || ids.has(l.share.id)); if(S.lessons.length!==before) got++;
+      docs.forEach(d=>{ let l=S.lessons.find(x=>x.share && x.share.id===d.id); if(!l){ l={id:'r_'+d.id, studentIds:[], attendance:{}, share:{id:d.id}}; S.lessons.push(l); fresh++; }
+        Object.assign(l, {title:`${(d.students||[]).map(x=>x.name).join(', ')||d.title} (relief for ${d.ownerName})`, date:d.date, start:d.start, dur:d.dur, subject:d.subject, level:d.level, location:d.location});
+        l.share={...l.share, owner:d.ownerName, ownerEmail:d.ownerEmail}; l.shareStudents=(d.students||[]).map(x=>({id:x.id, name:x.name, level:x.level}));
+        if(d.status==='cancelled') l.status='cancelled'; else if(l.status!=='done') l.status='scheduled';
+        if(d.rb && (d.rb.u||0)>(l.rbU||0)){ RB_KEYS.forEach(k=>{ if(d.rb[k]!==undefined) l[k]=d.rb[k]; }); if(d.rb.done) l.status='done'; l.rbU=d.rb.u; c.rh[d.id]=gHash(JSON.stringify(rbOf(l))); } });
+      Object.keys(c.rh).forEach(id=>{ if(!ids.has(id)) delete c.rh[id]; }); }
+    // my notes on lessons I'm covering
+    for(const l of S.lessons.filter(x=>x.share)){ const rb=rbOf(l), h=gHash(JSON.stringify(rb)); if(c.rh[l.share.id]!==h){ const u=Date.now(); await ad.putRelief(l.share.id, {rb:{...rb,u}}); l.rbU=u; c.rh[l.share.id]=h; } }
+    c.last=Date.now(); c.pending=false; cSave(); if(got || fresh || back) refresh();
+    cStatus(`Synced ${new Date(c.last).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}.${fresh?` ${fresh} new relief lesson${fresh>1?'s':''} for you.`:''}${back?` Notes received for ${back} relief lesson${back>1?'s':''}.`:''}`);
+    if(mode==='manual') toast('Synced'); else if(fresh) toast(`${fresh} new relief lesson${fresh>1?'s':''} added`);
+  }catch(e){ c.pending=true; cSave(); cStatus(`Couldn’t sync: ${String(e.message||e).replace(/^Firebase:\s*/,'')}`); if(mode==='manual') toast('Sync failed'); }
+  finally{ Cloud.busy=false; if(view.tab==='settings') render(); if(Cloud.again){ Cloud.again=false; setTimeout(()=>cloudSync('push'), 300); } } }
+function cloudQueue(){ if(Cloud.quiet || !Cloud.user) return; C().pending=true; clearTimeout(Cloud.timer); Cloud.timer=setTimeout(()=>cloudSync('push'), 2500); }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && Cloud.user && Date.now()-Cloud.lastPull>30000){ Cloud.lastPull=Date.now(); cloudSync('auto'); } });
+// Reconnect on start if this phone was signed in before
+setTimeout(()=>{ if(S.cloud && S.cloud.first && (S.settings.fbConfig || window.__cloudAdapter)) cloudInit().catch(()=>{}); }, 800);
+function cloudCard(st){ const on=!!Cloud.user, c=S.cloud||{};
+  return `<div class="form-card"><div class="fc-title">${I.users} Tutorbook account (online)</div>
+    ${on?`<div class="row" style="padding:4px 2px 12px"><span class="ic mint">${I.check}</span><div class="grow"><div class="t">Signed in as ${esc(Cloud.user.email)}</div><div class="d" id="cloudStatus" style="white-space:normal">${esc(Cloud.msg || (c.last?`Last synced ${fmtDate(ds(new Date(c.last)))}, ${new Date(c.last).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}.`:'Not synced yet.'))}</div></div></div>
+      <div class="btns" style="margin-bottom:12px"><button class="btn sm" data-act="cloudSyncNow" ${Cloud.busy?'disabled':''}>Sync now</button><button class="btn sm ghost" data-act="cloudSignOut">Sign out</button></div>
+      <p class="hint" style="margin:0 4px 12px">Your students, lessons and fees are backed up to your account and kept the same on every device you sign in on. When you add a co-tutor’s email to a relief lesson, it appears in their Tutorbook and their Google Calendar. Their notes and attendance come back to you.</p>`
+    :`<p class="hint" style="margin:-6px 4px 12px">Sign in to back up your data online, use Tutorbook on more than one device, and share relief lessons with co-tutors who use Tutorbook.</p>
+      <p class="hint" id="cloudStatus" style="margin:0 4px 10px;color:var(--coral)">${esc(Cloud.msg)}</p>
+      <button class="btn block" style="margin-bottom:14px" data-act="cloudSignIn" ${st.fbConfig||window.__cloudAdapter?'':'disabled'}>${I.users} Sign in with Google</button>`}
+    <details ${st.fbConfig||on?'':'open'}><summary style="cursor:pointer;font-weight:600;padding:6px 4px">Setup: Firebase project ${st.fbConfig?'<span class="pill mint">Added</span>':''}</summary>
+      <p class="hint" style="margin:6px 4px 8px">Done once by whoever runs Tutorbook for the group. Every tutor then pastes the same config.</p>
+      <label class="field"><span>Firebase config</span><textarea class="input" rows="5" id="fbConfigBox" spellcheck="false" placeholder='Paste the firebaseConfig from the Firebase console, e.g. { apiKey: "…", authDomain: "…", projectId: "…", appId: "…" }'>${esc(typeof st.fbConfig==='object'&&st.fbConfig?JSON.stringify(st.fbConfig,null,1):(st.fbConfig||''))}</textarea></label>
+      <button class="btn soft block" type="button" data-act="fbSaveConfig" style="margin-bottom:6px">Save config</button></details>
+  </div>`; }
 
 /* ---------- Google Calendar sync (one-way: Tutorbook → a "Tutorbook" calendar in the chosen Google account) ---------- */
 const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/userinfo.email';
@@ -1289,6 +1419,7 @@ const parentLimit = () => { const v=S.settings.parentReschedMax; return v===''||
 const reschedsFor = (sid, key, by, skipLesson) => S.lessons.filter(l=>l.studentIds.includes(sid) && l.id!==skipLesson).flatMap(l=>(l.reschedLog||[]).map(r=>({...r,lid:l.id})))
   .filter(r=>(!by||r.by===by) && (!key || periodKey(r.from.date)===key));
 const coTutors = () => [...new Set([...String(S.settings.coTutors||'').split(',').map(x=>x.trim()).filter(Boolean), ...S.lessons.map(l=>l.relief&&l.relief.name).filter(Boolean)])];
+const coEmail = name => name ? (S.settings.coEmails||{})[String(name).toLowerCase()]||'' : '';
 function addCoTutor(name){ const list=String(S.settings.coTutors||'').split(',').map(x=>x.trim()).filter(Boolean); if(!list.some(x=>x.toLowerCase()===name.toLowerCase())){ list.push(name); S.settings.coTutors=list.join(', '); } }
 
 function rescheduleSheet(id, startMode){
@@ -1304,6 +1435,8 @@ function rescheduleSheet(id, startMode){
     </div>
     <div id="rsRelief" hidden><div class="form-card"><div class="fc-title">${I.users} Co-tutor</div>
       <label class="field"><span>Co-tutor’s name</span><input class="input" name="cotutor" list="coList" value="${esc(l.relief?.name||'')}" placeholder="e.g. Mr Tan" autocomplete="off"></label>
+      <label class="field"><span>Co-tutor’s Tutorbook email (optional)</span><input class="input" type="email" name="coemail" value="${esc(l.relief?.email||coEmail(l.relief?.name)||'')}" placeholder="e.g. mrtan@gmail.com" autocomplete="off"></label>
+      <p class="hint" style="margin:-4px 4px 10px">${Cloud.user?'If they use Tutorbook with this Google account, the lesson appears in their app and calendar, and their notes come back to you.':'Sign in to your Tutorbook account (Settings) to send the lesson to their app.'}</p>
       <datalist id="coList">${coTutors().map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
       <p class="hint" style="margin:-4px 4px 4px">The lesson stays in your schedule and fees as usual, marked as taught by your co-tutor. Change the time below only if it changes too.</p></div></div>
     <div class="form-card"><div class="fc-title">${I.cal} <span id="rsWhenTitle">Move to</span></div>
@@ -1326,7 +1459,7 @@ function rescheduleSheet(id, startMode){
   f.addEventListener('click', e=>{ const b=e.target.closest('[data-shift]'); if(b) f.date.value = addDays(l.date, +b.dataset.shift); });
   f.addEventListener('submit', async e=>{ e.preventDefault(); const fd=new FormData(f), mode=fd.get('mode');
     if(mode==='relief'){ const name=String(fd.get('cotutor')||'').trim(); if(!name){ toast('Enter the co-tutor’s name'); f.cotutor.focus(); return; }
-      l.relief = {name, at: today()}; addCoTutor(name);
+      const email=String(fd.get('coemail')||'').trim().toLowerCase(); l.relief = {name, at: today(), ...(email?{email}:{})}; addCoTutor(name); if(email){ S.settings.coEmails={...(S.settings.coEmails||{}), [name.toLowerCase()]:email}; }
       l.date=fd.get('date'); l.start=fd.get('start'); l.dur=+fd.get('dur')||l.dur; l.location=fd.get('location').trim();
       const r=fd.get('reason').trim(); l.remarks = (l.remarks?l.remarks+'\n':'') + `Relief by ${name}${r?': '+r:''}`;
       if(l.status==='cancelled') l.status='scheduled'; save(); closeSheet(); refresh(); toast(`Relief by ${name} saved`); return; }
@@ -2009,6 +2142,10 @@ const ACT = {
     f.value = f.value.slice(0,a) + d.v + f.value.slice(b); f.focus(); f.setSelectionRange(a+d.v.length, a+d.v.length); f.dispatchEvent(new Event('input',{bubbles:true})); },
   gcalReset: () => { S.settings.gcalTitle=GCAL_TITLE; S.settings.gcalDesc=GCAL_DESC; save(); render(); toast('Format reset'); },
   icsExport: () => icsExport(),
+  cloudSignIn: async () => { Cloud.msg=''; try{ const ad=await cloudInit(); await ad.signIn(); }catch(e){ cStatus(String(e.message||e).replace(/^Firebase:\s*/,'')); toast('Sign-in didn’t finish'); } },
+  cloudSignOut: async () => { if(!(await ask('Sign out of your Tutorbook account on this phone? Your data stays on this phone and online.','Sign out'))) return; try{ await Cloud.ad.signOut(); }catch(e){} Cloud.user=null; S.cloud={h:{},rel:{},rh:{}}; S.lessons=S.lessons.filter(l=>!l.share); Cloud.msg=''; cSave(); render(); toast('Signed out'); },
+  cloudSyncNow: () => cloudSync('manual'),
+  fbSaveConfig: () => { const t=$('#fbConfigBox').value.trim(); if(!t){ S.settings.fbConfig=''; save(); render(); return; } const cfg=parseFbConfig(t); if(!cfg||!cfg.apiKey||!cfg.projectId){ toast('That doesn’t look like a Firebase config'); return; } S.settings.fbConfig=cfg; Cloud.ad=null; save(); render(); toast('Firebase config saved'); },
   gRemAdd: () => { const list=gRems().map(x=>({...x})); if(list.length>=5) return; list.push({m:'popup',n:30,u:'minutes',at:''}); S.settings.gcalRems=list; save(); render(); },
   gRemDel: d => { const list=gRems().filter((x,i)=>i!==+d.i); S.settings.gcalRems=list; save(); render(); },
   waBirthday: d => { const s=stu(d.id), b=birthdayInfo(s), first=s.name.split(' ')[0]; const n=b&&b.turns>0&&b.turns<100?b.turns:0;
@@ -2016,7 +2153,7 @@ const ACT = {
     openWA(s.parentPhone, `Hi${s.parentName?' '+s.parentName:''}, wishing ${first} a very happy ${ord}birthday${b&&b.days>0?' in advance':''}! 🎂 Hope ${first} has a wonderful day.`); },
   waBlank: d => { const s=stu(d.id); openWA(s.parentPhone, s.parentName?`Hi ${s.parentName}, `:'Hi, '); },
   att: d => { const l=lessonById(d.id); l.attendance=l.attendance||{}; l.attendance[d.sid] = l.attendance[d.sid]===d.v ? undefined : d.v; save(); refresh(); },
-  complete: d => { const l=lessonById(d.id); l.studentIds.forEach(id=>{ if(!l.attendance?.[id]) (l.attendance=l.attendance||{})[id]='present'; }); l.status='done'; save(); refresh();
+  complete: d => { const l=lessonById(d.id); (l.share?(l.shareStudents||[]).map(x=>x.id):l.studentIds).forEach(id=>{ if(!l.attendance?.[id]) (l.attendance=l.attendance||{})[id]='present'; }); l.status='done'; save(); refresh();
     if(l.studentIds.length===1 && needsUpdate(l, l.studentIds[0]) && S.settings.openUpdateAfter!==false) composeSheet(l.id, l.studentIds[0]); else toast('Lesson completed'); },
   usePrev: d => { const l=lessonById(d.id); const pv=prevNote(l,d.k); if(pv){ l[d.k]=pv[d.k]; save(); refresh(); toast('Copied from last lesson'); } },
   skipUpdate: d => { const l=lessonById(d.id); l.sent=l.sent||{}; (d.sid?[d.sid]:l.studentIds).forEach(id=>{ if(!l.sent[id]) l.sent[id]='skipped'; }); save(); refresh(); toast('Update skipped'); },

@@ -1,1 +1,13 @@
 # Tutorbook-app
+## Online account and relief sharing (optional)
+
+Tutorbook works fully on the phone without an account. To back up data online, use more than one device, and share relief lessons between tutors, set up a free Firebase project once:
+
+1. Go to console.firebase.google.com and create a project (Google Analytics not needed).
+2. Build → Authentication → Get started → Sign-in method → enable **Google**. Under Settings → Authorised domains, add `siazeee.github.io`.
+3. Build → Firestore Database → Create database → region `asia-southeast1` (Singapore) → production mode.
+4. Firestore → Rules: paste the contents of `firestore.rules` from this repo and Publish.
+5. Project settings → General → Your apps → add a Web app (</>) → copy the `firebaseConfig`.
+6. In Tutorbook: Settings → Tutorbook account → Setup: Firebase project → paste the config → Save config → Sign in with Google.
+
+Each tutor in the group pastes the same config and signs in with their own Google account. To send a relief lesson, add the co-tutor's Tutorbook email in Reschedule → Relief by co-tutor.
