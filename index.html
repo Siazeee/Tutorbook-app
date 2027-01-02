@@ -249,6 +249,19 @@ svg.i *{stroke-width:1.6}
 .step .num.done{background:var(--mint-soft);border-color:transparent;color:var(--mint)}
 .step h3{font-size:19px;flex:1}
 .step .hint{font-size:13px;color:var(--ink-3)}
+/* invite-only lock screen */
+body.locked #tabs{display:none}
+.lock{min-height:calc(100vh - 40px);display:grid;place-items:center;padding:24px 4px}
+.lock-card{width:100%;max-width:400px;background:var(--card);border:1px solid var(--gold-line);border-radius:28px;padding:30px 22px 24px;box-shadow:var(--sh-1);text-align:left}
+.lock-card h1{margin:12px 0 0;text-align:center}
+.lock-card > .sub{text-align:center}
+.lock-mark{width:64px;height:64px;margin:0 auto;border-radius:20px;display:grid;place-items:center;background:var(--gold-soft);color:var(--gold)}
+.lock-mark svg{width:30px;height:30px}
+.lock-step{display:flex;gap:12px;align-items:flex-start;margin:6px 0 10px}
+.lock-step .num{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;border:1.5px solid var(--gold-line);color:var(--gold);flex:none}
+.lock-step.done .num{background:var(--gold);color:var(--brand-ink);border-color:var(--gold)}
+.lock-step.off{opacity:.5}
+.lock-step b{display:block;padding-top:4px}
 /* google calendar options */
 .grem{display:grid;grid-template-columns:1.3fr .7fr 1.1fr;gap:6px;align-items:center;margin-bottom:8px;padding:8px;border-radius:16px;background:var(--field);border:1px solid var(--line)}
 .grem .input{padding:10px 8px;font-size:15px;background:var(--card)}
@@ -447,6 +460,11 @@ html[data-theme="light"] .cta.wa, html[data-theme="light"] .btn.wa{color:#fff}
 <script>
 "use strict";
 /* ---------- Storage ---------- */
+/* Tutorbook build settings. Fill in firebase when the project is ready; inviteOnly locks the app to access-code holders. */
+const TB = Object.assign({ firebase: null, inviteOnly: false, contact: '', url: 'https://siazeee.github.io/Tutorbook-app/' }, window.__TB || {});
+const Access = { admin:false, busy:false, msg:'', codes:null, lics:null };
+const gateOn = () => !!TB.inviteOnly;
+const licOK = () => { const L=S.license; return Access.admin || !!(L && L.expires > Date.now()); };
 const KEY = 'tutorbook.v1';
 const DEFAULT = () => ({
   v:1,
@@ -753,7 +771,7 @@ function renderTabs(){
   const t = (k,l,ic) => `<button class="tab ${view.tab===k?'on':''}" data-act="tab" data-id="${k}" aria-current="${view.tab===k?'page':'false'}">${ic}<span>${l}</span></button>`;
   $('#tabs').innerHTML = t('home','Home',I.home) + t('calendar','Calendar',I.cal) + `<button class="tab-add" data-act="quickAdd" aria-label="Add">${I.plus}</button>` + t('students','Students',I.users) + t('payments','Fees',I.wallet);
 }
-function render(){ renderTabs(); $('#main').innerHTML = SCREENS[view.tab](); }
+function render(){ if(gateOn() && !licOK()){ $('#tabs').innerHTML=''; document.body.classList.add('locked'); $('#main').innerHTML = lockScreen(); return; } document.body.classList.remove('locked'); renderTabs(); $('#main').innerHTML = SCREENS[view.tab](); }
 
 /* ---------- Building blocks ---------- */
 const wantsUpdates = sid => S.settings.updateReminders!==false && stu(sid)?.updates!==false;
@@ -947,6 +965,7 @@ SCREENS.settings = () => {
       ${st.trialOn!==false?`<label class="field"><span>If a student stops after an agency trial, the agency pays me (% of the trial lesson)</span><input class="input" type="number" inputmode="numeric" min="0" max="100" step="5" data-set="trialStopPct" value="${esc(st.trialStopPct??50)}"></label>`:''}`:''}
   </div>
   ${cloudCard(st)}
+  ${adminCard()}
   ${gcalCard(st)}
   <div class="form-card"><div class="fc-title">${I.move} Rescheduling and relief</div>
     <p class="hint" style="margin:-6px 4px 12px">When you reschedule, you choose who asked. Parent requests count towards the limit below. Your own reschedules and relief lessons are tracked separately.</p>
@@ -963,7 +982,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.3, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.4, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1176,14 +1195,23 @@ async function makeFirebaseAdapter(cfg){
     async reliefMine(uid){ const snap=await F.getDocs(F.query(F.collection(db,'relief'), F.where('ownerUid','==',uid))); return snap.docs.map(d=>({id:d.id, ...d.data()})); },
     async reliefForMe(email){ const snap=await F.getDocs(F.query(F.collection(db,'relief'), F.where('reliefEmail','==',email))); return snap.docs.map(d=>({id:d.id, ...d.data()})); },
     putRelief: (id, data) => F.setDoc(F.doc(db,'relief',id), data, {merge:true}),
+    async getAccess(uid){ const [a,l]=await Promise.all([F.getDoc(F.doc(db,'admins',uid)).catch(()=>null), F.getDoc(F.doc(db,'licenses',uid)).catch(()=>null)]); return {admin:!!(a&&a.exists()), license: l&&l.exists()?l.data():null}; },
+    async redeem(uid, email, code){ const cs=await F.getDoc(F.doc(db,'codes',code)); if(!cs.exists()) throw new Error('notfound'); const c=cs.data(), now=Date.now();
+      if(!c.active) throw new Error('inactive'); if(c.until<=now) throw new Error('expired'); if(c.used>=c.max) throw new Error('full');
+      const lic={email, code, plan:c.plan||'beta', start:now, expires:now+c.days*86400000}; const b=F.writeBatch(db); b.set(F.doc(db,'licenses',uid), lic); b.update(F.doc(db,'codes',code), {used:F.increment(1)}); await b.commit(); return lic; },
+    async listCodes(){ const snap=await F.getDocs(F.collection(db,'codes')); return snap.docs.map(d=>({code:d.id, ...d.data()})); },
+    createCode: (code, data) => F.setDoc(F.doc(db,'codes',code), data),
+    setCode: (code, patch) => F.updateDoc(F.doc(db,'codes',code), patch),
+    async listLicenses(){ const snap=await F.getDocs(F.collection(db,'licenses')); return snap.docs.map(d=>({uid:d.id, ...d.data()})); },
+    setLicense: (uid, patch) => F.updateDoc(F.doc(db,'licenses',uid), patch),
     delRelief: id => F.deleteDoc(F.doc(db,'relief',id)).catch(()=>{})
   }; }
 async function cloudInit(){ if(Cloud.ad) return Cloud.ad;
   let ad;
   if(window.__cloudAdapter) ad = window.__cloudAdapter; // stand-in backend used by tests
-  else { const cfg=parseFbConfig(S.settings.fbConfig); if(!cfg || !cfg.apiKey || !cfg.projectId) throw new Error('Paste your Firebase config first (see the setup steps).'); ad = await makeFirebaseAdapter(cfg); }
+  else { const cfg=TB.firebase || parseFbConfig(S.settings.fbConfig); if(!cfg || !cfg.apiKey || !cfg.projectId) throw new Error('Paste your Firebase config first (see the setup steps).'); ad = await makeFirebaseAdapter(cfg); }
   Cloud.ad = ad;
-  ad.onUser(u=>{ const was=Cloud.user; Cloud.user=u; if(u){ C().email=u.email; if(!was || was.uid!==u.uid) cloudSync('auto'); } else if(view.tab==='settings') render(); });
+  ad.onUser(async u=>{ const was=Cloud.user; Cloud.user=u; if(u){ C().email=u.email; if(!was || was.uid!==u.uid){ await refreshAccess(); if(gateOn()) render(); if(!gateOn() || licOK()) cloudSync('auto'); } } else { Access.admin=false; render(); } });
   return ad; }
 const cSave = () => { Cloud.quiet=true; save(); Cloud.quiet=false; };
 const cStatus = t => { Cloud.msg=t; const el=document.getElementById('cloudStatus'); if(el) el.textContent=t; };
@@ -1206,7 +1234,7 @@ function reliefPayload(l){ const stus=l.studentIds.map(stu).filter(Boolean);
     date:l.date, start:l.start, dur:+l.dur||60, subject:l.subject||'', level:l.level||'', location:l.location||'', status:l.status, title:lessonTitle(l),
     students: stus.map(x=>({id:x.id, name:x.name, level:levelLabel(x)})), u:Date.now() }; }
 async function cloudSync(mode){ // 'auto' (pull + push), 'manual' (same, with a toast), 'push' (send my changes)
-  if(!Cloud.user) return; if(Cloud.busy){ Cloud.again=true; return; }
+  if(!Cloud.user || (gateOn() && !licOK())) return; if(Cloud.busy){ Cloud.again=true; return; }
   const ad=Cloud.ad, uid=Cloud.user.uid, c=C(); Cloud.busy=true; cStatus('Syncing…');
   try{
     let got=0;
@@ -1259,7 +1287,45 @@ async function cloudSync(mode){ // 'auto' (pull + push), 'manual' (same, with a 
 function cloudQueue(){ if(Cloud.quiet || !Cloud.user) return; C().pending=true; clearTimeout(Cloud.timer); Cloud.timer=setTimeout(()=>cloudSync('push'), 2500); }
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && Cloud.user && Date.now()-Cloud.lastPull>30000){ Cloud.lastPull=Date.now(); cloudSync('auto'); } });
 // Reconnect on start if this phone was signed in before
-setTimeout(()=>{ if(S.cloud && S.cloud.first && (S.settings.fbConfig || window.__cloudAdapter)) cloudInit().catch(()=>{}); }, 800);
+setTimeout(()=>{ if(gateOn() || (S.cloud && S.cloud.first && (TB.firebase || S.settings.fbConfig || window.__cloudAdapter))) cloudInit().catch(e=>{ Access.msg=String(e.message||e); if(gateOn()) render(); }); }, gateOn()?50:800);
+/* ---------- Invite-only access (codes and licences, stored in Firebase) ---------- */
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => { const a=new Uint32Array(8); crypto.getRandomValues(a); const ch=[...a].map(n=>CODE_ABC[n%CODE_ABC.length]).join(''); return `TB-${ch.slice(0,4)}-${ch.slice(4)}`; };
+const normCode = c => String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^TB/,'').replace(/^(.{4})(.{4}).*$/,'TB-$1-$2');
+async function refreshAccess(){ if(!Cloud.user) return; try{ const r=await Cloud.ad.getAccess(Cloud.user.uid); Access.admin=!!r.admin; S.license = r.license ? {...r.license, checked:Date.now()} : null; cSave(); }catch(e){ /* offline: keep the cached licence */ } }
+function lockScreen(){ const u=Cloud.user, L=S.license, expired = L && L.expires<=Date.now();
+  return `<div class="lock"><div class="lock-card">
+    <div class="lock-mark">${I.book}</div><h1>Tutorbook</h1>
+    <p class="sub" style="margin:6px 0 22px">${expired?`Your access ended on ${esc(fmtDate(ds(new Date(L.expires))))}. Enter a new access code to continue.`:'Tutorbook is invite-only while we test it. Sign in, then enter the access code you were given.'}</p>
+    <div class="lock-step ${u?'done':''}"><span class="num">${u?'✓':'1'}</span><div class="grow"><b>${u?`Signed in as ${esc(u.email)}`:'Sign in with Google'}</b>${u?`<button class="textlink quiet" data-act="cloudSwitchUser" style="margin-top:6px">Use another account</button>`:''}</div></div>
+    ${u?'':`<button class="btn block" data-act="cloudSignIn" style="margin:4px 0 18px">${I.users} Sign in with Google</button>`}
+    <div class="lock-step ${u?'':'off'}"><span class="num">2</span><div class="grow"><b>Enter your access code</b></div></div>
+    <form id="codeForm" style="margin-top:8px"><input class="input" name="code" placeholder="TB-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" ${u?'':'disabled'} style="text-align:center;letter-spacing:.12em;font-weight:700;font-size:18px">
+      <button class="btn block" type="submit" style="margin-top:10px" ${u&&!Access.busy?'':'disabled'}>${Access.busy?'Checking…':'Unlock Tutorbook'}</button></form>
+    <p class="hint" id="lockMsg" style="margin:12px 4px 0;text-align:center;${Access.msg?'color:var(--coral)':''}">${esc(Access.msg || (TB.contact?`Need a code? ${TB.contact}`:''))}</p>
+  </div></div>`; }
+async function redeemCode(raw){ const code=normCode(raw); if(!/^TB-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)){ Access.msg='Codes look like TB-ABCD-2345. Check for typos.'; render(); return; }
+  Access.busy=true; Access.msg=''; render();
+  try{ const lic = await Cloud.ad.redeem(Cloud.user.uid, Cloud.user.email, code); S.license={...lic, checked:Date.now()}; cSave(); Access.busy=false; render(); toast('Welcome to Tutorbook'); cloudSync('auto'); }
+  catch(e){ Access.busy=false; Access.msg = ({notfound:'That code doesn’t exist. Check for typos.', inactive:'That code has been turned off.', expired:'That code has expired.', full:'That code has already been used by the maximum number of people.'})[e.message] || `Couldn’t check the code: ${String(e.message||e).replace(/^Firebase:\s*/,'')}`; render(); } }
+const shareCodeText = c => `Here’s your Tutorbook access code: ${c.code}\n\n1. Open ${TB.url||location.origin+location.pathname} on your phone\n2. Sign in with Google\n3. Enter the code\n\nOn iPhone, tap Share → Add to Home Screen to install it as an app.`;
+function adminCard(){ if(!Access.admin) return '';
+  const codes=Access.codes, lics=Access.lics, t=today();
+  return `<div class="form-card"><div class="fc-title">${I.gear} Admin: access codes</div>
+    <p class="hint" style="margin:-6px 4px 12px">Only you see this. Create a code, send it to a tester, and they can use Tutorbook for the number of days you choose.</p>
+    <form id="codeNew"><div class="grid2"><label class="field"><span>Label</span><input class="input" name="label" placeholder="e.g. Beta testers Jan"></label><label class="field"><span>Max people</span><input class="input" type="number" name="max" min="1" value="20"></label></div>
+      <div class="grid2"><label class="field"><span>Code works until</span><input class="input" type="date" name="until" value="${addDays(t,30)}" min="${t}"></label><label class="field"><span>Access lasts (days)</span><input class="input" type="number" name="days" min="1" value="60"></label></div>
+      <button class="btn block" type="submit" style="margin-bottom:14px">${I.plus} Create code</button></form>
+    <span class="label" style="margin-top:0">Codes</span>
+    ${codes==null?`<button class="btn soft block" data-act="adminLoad">Load codes and testers</button>`:`<div class="card" style="margin-bottom:12px">${codes.length?codes.sort((a,b)=>(b.created||0)-(a.created||0)).map(c=>{ const live=c.active && c.until>Date.now() && c.used<c.max;
+      return `<div class="row" style="align-items:flex-start"><span class="ic ${live?'mint':'coral'}">${I.users}</span><div class="grow"><div class="t" style="letter-spacing:.05em">${esc(c.code)}</div><div class="d" style="white-space:normal">${esc(c.label||'No label')}: ${c.used} of ${c.max} used, ${c.days} days of access, ${!c.active?'turned off':c.until<=Date.now()?'expired':'works until '+esc(fmtDate(ds(new Date(c.until))))}</div>
+        <div class="btns" style="margin-top:8px">${live?`<button class="cta wa" data-act="adminShare" data-id="${esc(c.code)}">Share</button><button class="cta ghost" data-act="adminCopy" data-id="${esc(c.code)}">Copy</button>`:''}<button class="cta ghost" data-act="adminToggle" data-id="${esc(c.code)}">${c.active?'Turn off':'Turn on'}</button></div></div></div>`; }).join(''):'<div class="soft-empty" style="border:0">No codes yet.</div>'}</div>
+    <span class="label">Testers</span><div class="card">${(lics||[]).length?lics.sort((a,b)=>b.start-a.start).map(x=>{ const on=x.expires>Date.now();
+      return `<div class="row" style="align-items:flex-start"><span class="ic ${on?'mint':'coral'}">${I.user}</span><div class="grow"><div class="t">${esc(x.email)}</div><div class="d" style="white-space:normal">${on?'Access until':'Ended'} ${esc(fmtDate(ds(new Date(x.expires))))}, code ${esc(x.code)}</div>
+        <div class="btns" style="margin-top:8px"><button class="cta ghost" data-act="adminExtend" data-id="${esc(x.uid)}">+30 days</button>${on?`<button class="cta ghost" data-act="adminRevoke" data-id="${esc(x.uid)}" style="color:var(--coral)">End access</button>`:''}</div></div></div>`; }).join(''):'<div class="soft-empty" style="border:0">No one has redeemed a code yet.</div>'}</div>
+    <button class="btn soft block" data-act="adminLoad" style="margin-top:12px">Refresh</button>`}
+  </div>`; }
+
 function cloudCard(st){ const on=!!Cloud.user, c=S.cloud||{};
   return `<div class="form-card"><div class="fc-title">${I.users} Tutorbook account (online)</div>
     ${on?`<div class="row" style="padding:4px 2px 12px"><span class="ic mint">${I.check}</span><div class="grow"><div class="t">Signed in as ${esc(Cloud.user.email)}</div><div class="d" id="cloudStatus" style="white-space:normal">${esc(Cloud.msg || (c.last?`Last synced ${fmtDate(ds(new Date(c.last)))}, ${new Date(c.last).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}.`:'Not synced yet.'))}</div></div></div>
@@ -1267,11 +1333,12 @@ function cloudCard(st){ const on=!!Cloud.user, c=S.cloud||{};
       <p class="hint" style="margin:0 4px 12px">Your students, lessons and fees are backed up to your account and kept the same on every device you sign in on. When you add a co-tutor’s email to a relief lesson, it appears in their Tutorbook and their Google Calendar. Their notes and attendance come back to you.</p>`
     :`<p class="hint" style="margin:-6px 4px 12px">Sign in to back up your data online, use Tutorbook on more than one device, and share relief lessons with co-tutors who use Tutorbook.</p>
       <p class="hint" id="cloudStatus" style="margin:0 4px 10px;color:var(--coral)">${esc(Cloud.msg)}</p>
-      <button class="btn block" style="margin-bottom:14px" data-act="cloudSignIn" ${st.fbConfig||window.__cloudAdapter?'':'disabled'}>${I.users} Sign in with Google</button>`}
-    <details ${st.fbConfig||on?'':'open'}><summary style="cursor:pointer;font-weight:600;padding:6px 4px">Setup: Firebase project ${st.fbConfig?'<span class="pill mint">Added</span>':''}</summary>
+      <button class="btn block" style="margin-bottom:14px" data-act="cloudSignIn" ${TB.firebase||st.fbConfig||window.__cloudAdapter?'':'disabled'}>${I.users} Sign in with Google</button>`}
+    ${TB.firebase?'':`<details ${st.fbConfig||on?'':'open'}><summary style="cursor:pointer;font-weight:600;padding:6px 4px">Setup: Firebase project ${st.fbConfig?'<span class="pill mint">Added</span>':''}</summary>
       <p class="hint" style="margin:6px 4px 8px">Done once by whoever runs Tutorbook for the group. Every tutor then pastes the same config.</p>
       <label class="field"><span>Firebase config</span><textarea class="input" rows="5" id="fbConfigBox" spellcheck="false" placeholder='Paste the firebaseConfig from the Firebase console, e.g. { apiKey: "…", authDomain: "…", projectId: "…", appId: "…" }'>${esc(typeof st.fbConfig==='object'&&st.fbConfig?JSON.stringify(st.fbConfig,null,1):(st.fbConfig||''))}</textarea></label>
-      <button class="btn soft block" type="button" data-act="fbSaveConfig" style="margin-bottom:6px">Save config</button></details>
+      <button class="btn soft block" type="button" data-act="fbSaveConfig" style="margin-bottom:6px">Save config</button></details>`}
+    ${on?`<p class="hint" style="margin:8px 4px 0">${Access.admin?'Admin account. ':gateOn()&&S.license?`Access until ${esc(fmtDate(ds(new Date(S.license.expires))))}. `:''}Account ID: <span style="user-select:all;font-family:ui-monospace,monospace">${esc(Cloud.user.uid)}</span> <button class="textlink quiet" data-act="copyUid" style="margin-left:4px">Copy</button></p>`:''}
   </div>`; }
 
 /* ---------- Google Calendar sync (one-way: Tutorbook → a "Tutorbook" calendar in the chosen Google account) ---------- */
@@ -2145,6 +2212,14 @@ const ACT = {
   cloudSignIn: async () => { Cloud.msg=''; try{ const ad=await cloudInit(); await ad.signIn(); }catch(e){ cStatus(String(e.message||e).replace(/^Firebase:\s*/,'')); toast('Sign-in didn’t finish'); } },
   cloudSignOut: async () => { if(!(await ask('Sign out of your Tutorbook account on this phone? Your data stays on this phone and online.','Sign out'))) return; try{ await Cloud.ad.signOut(); }catch(e){} Cloud.user=null; S.cloud={h:{},rel:{},rh:{}}; S.lessons=S.lessons.filter(l=>!l.share); Cloud.msg=''; cSave(); render(); toast('Signed out'); },
   cloudSyncNow: () => cloudSync('manual'),
+  copyUid: async () => { try{ await navigator.clipboard.writeText(Cloud.user.uid); toast('Account ID copied'); }catch(e){ toast(Cloud.user.uid); } },
+  cloudSwitchUser: async () => { try{ await Cloud.ad.signOut(); }catch(e){} Cloud.user=null; S.license=null; Access.admin=false; S.cloud={h:{},rel:{},rh:{}}; cSave(); render(); ACT.cloudSignIn(); },
+  adminLoad: async () => { try{ const [c,l]=await Promise.all([Cloud.ad.listCodes(), Cloud.ad.listLicenses()]); Access.codes=c; Access.lics=l; render(); }catch(e){ toast('Couldn’t load: '+String(e.message||e).replace(/^Firebase:\s*/,'')); } },
+  adminShare: d => { const c=(Access.codes||[]).find(x=>x.code===d.id); if(c) openWA('', shareCodeText(c)); },
+  adminCopy: async d => { const c=(Access.codes||[]).find(x=>x.code===d.id); try{ await navigator.clipboard.writeText(c?shareCodeText(c):d.id); toast('Copied'); }catch(e){ toast(d.id); } },
+  adminToggle: async d => { const c=(Access.codes||[]).find(x=>x.code===d.id); if(!c) return; await Cloud.ad.setCode(c.code,{active:!c.active}); c.active=!c.active; render(); toast(c.active?'Code turned on':'Code turned off'); },
+  adminExtend: async d => { const x=(Access.lics||[]).find(y=>y.uid===d.id); if(!x) return; const exp=Math.max(x.expires,Date.now())+30*86400000; await Cloud.ad.setLicense(x.uid,{expires:exp}); x.expires=exp; render(); toast('Extended by 30 days'); },
+  adminRevoke: async d => { const x=(Access.lics||[]).find(y=>y.uid===d.id); if(!x || !(await ask(`End access for ${x.email}? They’ll see the locked screen next time they open Tutorbook online.`,'End access','danger'))) return; const exp=Date.now(); await Cloud.ad.setLicense(x.uid,{expires:exp}); x.expires=exp; render(); toast('Access ended'); },
   fbSaveConfig: () => { const t=$('#fbConfigBox').value.trim(); if(!t){ S.settings.fbConfig=''; save(); render(); return; } const cfg=parseFbConfig(t); if(!cfg||!cfg.apiKey||!cfg.projectId){ toast('That doesn’t look like a Firebase config'); return; } S.settings.fbConfig=cfg; Cloud.ad=null; save(); render(); toast('Firebase config saved'); },
   gRemAdd: () => { const list=gRems().map(x=>({...x})); if(list.length>=5) return; list.push({m:'popup',n:30,u:'minutes',at:''}); S.settings.gcalRems=list; save(); render(); },
   gRemDel: d => { const list=gRems().filter((x,i)=>i!==+d.i); S.settings.gcalRems=list; save(); render(); },
@@ -2205,6 +2280,10 @@ document.addEventListener('change', e=>{ const t=e.target;
     r[k] = k==='n' ? Math.max(0, +t.value||0) : t.value; if(k==='u' && (r.u==='days'||r.u==='weeks') && !r.at) r.at='17:00'; if(k==='u' && !(r.u==='days'||r.u==='weeks')) r.at='';
     S.settings.gcalRems=list; save(); render(); } });
 const FORMS = {
+  codeForm: f => redeemCode(f.code.value),
+  codeNew: async f => { const fd=new FormData(f), code=newCode(), until=new Date((fd.get('until')||addDays(today(),30))+'T23:59:59').getTime();
+    const data={label:String(fd.get('label')||'').trim(), max:Math.max(1,+fd.get('max')||1), days:Math.max(1,+fd.get('days')||30), until, used:0, active:true, plan:'beta', created:Date.now()};
+    try{ await Cloud.ad.createCode(code, data); Access.codes=[...(Access.codes||[]), {code, ...data}]; render(); toast(`Code ${code} created`); }catch(e){ toast('Couldn’t create: '+String(e.message||e).replace(/^Firebase:\s*/,'')); } },
   exForm: f => { const fd=new FormData(f); const s=stu(f.dataset.sid); (s.exams=s.exams||[]).push({id:uid(), title:fd.get('title').trim(), date:fd.get('date')}); save(); refresh(); toast('Exam added'); },
   payForm: f => { const fd=new FormData(f); S.payments.push({id:uid(), studentId:f.dataset.sid, month:fd.get('month'), amount:+fd.get('amount'), date:fd.get('date'), method:fd.get('method')||'Other', note:fd.get('note').trim()}); save(); closeSheet(); if(stack.length && stack[stack.length-1].title==='Who paid?') closeSheet(); if(stack.length && stack[stack.length-1].title==='Add') closeSheet(); refresh(); toast('Payment recorded'); },
 };

@@ -1,29 +1,65 @@
 rules_version = '2';
 // Tutorbook security rules. Paste these into Firebase console → Firestore Database → Rules → Publish.
+// Only people with a valid access code (or an admin) can store or read data.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Each tutor's own students, lessons, payments and settings: only that tutor can read or change them.
+    function signedIn() { return request.auth != null; }
+    function now() { return request.time.toMillis(); }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function licensed() {
+      return isAdmin() || (signedIn()
+        && exists(/databases/$(database)/documents/licenses/$(request.auth.uid))
+        && get(/databases/$(database)/documents/licenses/$(request.auth.uid)).data.expires > now());
+    }
+    function codeDoc(c) { return /databases/$(database)/documents/codes/$(c); }
+
+    // Admins: created by hand in the Firebase console (document ID = your account ID from Tutorbook Settings).
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Access codes. Anyone signed in can look up one code by its exact value; only admins can list or create them.
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list, create, delete: if isAdmin();
+      allow update: if isAdmin() || (signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used'])
+        && request.resource.data.used == resource.data.used + 1
+        && resource.data.active == true
+        && resource.data.used < resource.data.max
+        && resource.data.until > now()
+        && getAfter(/databases/$(database)/documents/licenses/$(request.auth.uid)).data.code == code);
+    }
+
+    // Licences: one per tutor. A tutor can create or renew their own only by using up a valid code in the same write.
+    match /licenses/{uid} {
+      allow get: if (signedIn() && request.auth.uid == uid) || isAdmin();
+      allow list: if isAdmin();
+      allow update, delete: if isAdmin();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.email == myEmail()
+        && request.resource.data.code is string
+        && getAfter(codeDoc(request.resource.data.code)).data.used == get(codeDoc(request.resource.data.code)).data.used + 1
+        && request.resource.data.start <= now() + 300000
+        && request.resource.data.expires <= now() + get(codeDoc(request.resource.data.code)).data.days * 86400000 + 300000;
+    }
+
+    // Each tutor's own students, lessons, payments and settings: only that tutor, and only while their access is valid.
     match /tutors/{uid}/{collection}/{docId} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if signedIn() && request.auth.uid == uid && licensed();
     }
 
     // Relief lessons shared from one tutor (owner) to a co-tutor (by email).
     match /relief/{id} {
-      function signedIn() { return request.auth != null; }
-      function myEmail() { return request.auth.token.email.lower(); }
-      function verified() { return request.auth.token.email_verified == true; }
       function isOwner(d) { return signedIn() && request.auth.uid == d.ownerUid; }
-      function isRelief(d) { return signedIn() && verified() && myEmail() == d.reliefEmail; }
-
-      allow read: if isOwner(resource.data) || isRelief(resource.data);
-      // The owner creates the record for their own lesson.
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
-                    && id.matches(request.auth.uid + '_.*');
-      // The owner can change the lesson details; the co-tutor can only write their notes (rb).
-      allow update: if (isOwner(resource.data) && request.resource.data.ownerUid == request.auth.uid)
-                    || (isRelief(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rb']));
-      allow delete: if isOwner(resource.data);
+      function isRelief(d) { return signedIn() && request.auth.token.email_verified == true && myEmail() == d.reliefEmail; }
+      allow read: if licensed() && (isOwner(resource.data) || isRelief(resource.data));
+      allow create: if licensed() && request.resource.data.ownerUid == request.auth.uid && id.matches(request.auth.uid + '_.*');
+      allow update: if licensed() && ((isOwner(resource.data) && request.resource.data.ownerUid == request.auth.uid)
+                    || (isRelief(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rb'])));
+      allow delete: if licensed() && isOwner(resource.data);
     }
   }
 }
