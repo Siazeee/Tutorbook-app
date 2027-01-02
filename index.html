@@ -338,6 +338,15 @@ select.input{background-image:linear-gradient(45deg,transparent 50%,var(--ink-3)
 .bubble textarea{display:block;width:100%;border:0;background:transparent;color:inherit;resize:none;padding:10px 12px 22px;font-size:15px;line-height:1.45;outline:none;min-height:260px;font-family:var(--text)}
 .bubble .tm{position:absolute;right:10px;bottom:5px;font-size:11px;color:var(--wa-tm)}
 .tools{display:flex;gap:8px;margin-top:10px}
+.ph-row{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 4px;scrollbar-width:none}
+.ph-row::-webkit-scrollbar{display:none}
+.ph{position:relative;width:76px;height:76px;border-radius:14px;overflow:hidden;flex:none;background:var(--card);border:1px solid var(--line)}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph button{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:999px;display:grid;place-items:center;background:rgba(0,0,0,.6);color:#fff}
+.ph button svg{width:12px;height:12px}
+.ph-add{width:76px;height:76px;border-radius:14px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1.5px dashed var(--gold-line);color:var(--gold);font-size:12px;font-weight:600;cursor:pointer;position:relative}
+.ph-add svg{width:20px;height:20px}
+.ph-add input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .tools button{flex:1;height:40px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--ink-2)}
 .tools svg{width:16px;height:16px;color:var(--gold)}
 
@@ -696,6 +705,7 @@ const I = {
   undo: sv('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>'),
   note: sv('<path d="M6 3.5h9l4 4v13H6z"/><path d="M14.5 3.5v4.5H19M9 12.5h7M9 16h5"/>'),
   send: sv('<path d="M4 12l16-8-6 16-2.5-6.5z"/>'),
+  image: sv('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>'),
   flag: sv('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
   cake: sv('<path d="M4 21h16M5 21v-8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8M5 15.5c1.2 1 2.3 1 3.5 0s2.3-1 3.5 0 2.3 1 3.5 0 2.3-1 3.5 0M12 11V8M12 5.5c-.8-.8-.8-1.8 0-2.5.8.7.8 1.7 0 2.5z"/>'),
   money: sv('<rect x="3" y="6" width="18" height="12" rx="3"/><circle cx="12" cy="12" r="2.5"/>'),
@@ -919,7 +929,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.8, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.9, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1553,6 +1563,23 @@ function openWA(phone, text){
   const a = document.createElement('a'); a.href=url; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove();
 }
 
+/* ---------- Photos for parent updates (kept on this device in IndexedDB) ---------- */
+const Media = (()=>{ let dbp=null, mem=[];
+  const db = () => dbp || (dbp = new Promise((res,rej)=>{ try{ const r=indexedDB.open('tutorbook-media',1); r.onupgradeneeded=()=>{ const st=r.result.createObjectStore('photos',{keyPath:'id'}); st.createIndex('key','key'); }; r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }catch(e){ rej(e); } }));
+  const tx = async (mode, fn) => { const d=await db(); return new Promise((res,rej)=>{ const t=d.transaction('photos',mode), st=t.objectStore('photos'); const out=fn(st); t.oncomplete=()=>res(out&&out.result!==undefined?out.result:out); t.onerror=()=>rej(t.error); }); };
+  return {
+    async list(key){ try{ return await tx('readonly', st=>st.index('key').getAll(key)); }catch(e){ return mem.filter(x=>x.key===key); } },
+    async add(key, blob, name){ const rec={id:uid(), key, blob, name, at:Date.now()}; try{ await tx('readwrite', st=>st.put(rec)); }catch(e){ mem.push(rec); } return rec; },
+    async del(id){ try{ await tx('readwrite', st=>st.delete(id)); }catch(e){} mem=mem.filter(x=>x.id!==id); },
+    async clearFor(prefix){ try{ const all=await tx('readonly', st=>st.getAll()); for(const r of all) if(r.key.startsWith(prefix)) await this.del(r.id); }catch(e){} }
+  }; })();
+// Shrink phone photos so they share quickly (longest side 1600px, JPEG)
+async function shrinkPhoto(file){
+  try{ const url=URL.createObjectURL(file); const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; });
+    const k=Math.min(1, 1600/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement('canvas'); c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url);
+    return await new Promise(res=>c.toBlob(b=>res(b||file),'image/jpeg',.85)); }catch(e){ return file; } }
+
 function composeSheet(lid, sid){
   const l = lessonById(lid), s = stu(sid);
   const cached = (l.ai||{})[sid];
@@ -1567,7 +1594,10 @@ function composeSheet(lid, sid){
     <div class="wa-frame"><div class="wa-top"><span class="av" style="--c:#25D366">${esc(initials(s.parentName||s.name))}</span><div><b>${esc(s.parentName||'Parent')}</b><small>${esc(s.parentPhone||'No number saved')}</small></div></div>
       <div class="wa-body"><div class="bubble"><textarea id="msgBox" aria-label="Message">${esc(compose(l,sid,st))}</textarea><span class="tm">${fmtTime(fromMin(now.getHours()*60+now.getMinutes()))} ✓✓</span></div></div></div>
     <div class="tools"><button id="regen">${I.redo} Rewrite</button>${aiProvider()!=='none'?`<button id="aiBtn">${I.spark} Polish with AI</button>`:''}<button id="copyBtn">${I.copy} Copy</button></div>
-    <div id="composeStatus" class="hint" style="margin:8px 4px 0;min-height:16px">Tap the message to edit it. *Stars* show as bold on WhatsApp.</div>`,
+    <div id="composeStatus" class="hint" style="margin:8px 4px 0;min-height:16px">Tap the message to edit it. *Stars* show as bold on WhatsApp.</div>
+    <span class="label">Photos (optional)</span>
+    <div class="ph-row" id="phRow"><label class="ph-add">${I.image}Add<input type="file" accept="image/*" multiple id="phInput" aria-label="Add photos"></label></div>
+    <p class="hint" id="phHint" style="margin:6px 4px 0" hidden></p>`,
     foot:`<button class="btn wa block" id="sendWA">${I.wa} Send to ${esc(s.parentName||'parent')} on WhatsApp</button>` }), `Update for ${s.name}`, true);
   const w = topWrap(); const box = $('#msgBox',w);
   const grow = () => { box.style.height='auto'; box.style.height = Math.max(260, box.scrollHeight)+'px'; };
@@ -1593,7 +1623,34 @@ function composeSheet(lid, sid){
   $('#aiBtn',w)?.addEventListener('click', ()=>runAI(false));
   if(st.tone==='report' && st.polish && !st.texts && S.settings.aiAuto!==false && aiReady() && aiProvider()!=='webllm' && SEC.some(([k])=>lines(l[k]).length)) runAI(true);
   else if(st.texts) status(`Polished by ${aiName()} earlier. Tap Rewrite for the built-in wording.`);
-  $('#sendWA',w).addEventListener('click', ()=>{ openWA(s.parentPhone, box.value); l.sent=l.sent||{}; l.sent[sid]=true; save(); setTimeout(()=>{ closeSheet(); refresh(); toast('Marked as sent'); },500); });
+  // Photos
+  const mkey = `${lid}|${sid}`; let photos = [], urls = [];
+  const sendBtn = $('#sendWA',w), who = esc(s.parentName||'parent');
+  const paintPhotos = () => { urls.forEach(u=>URL.revokeObjectURL(u)); urls = photos.map(p=>URL.createObjectURL(p.blob));
+    const row=$('#phRow',w); if(!row) return;
+    row.querySelectorAll('.ph').forEach(x=>x.remove());
+    row.insertAdjacentHTML('afterbegin', photos.map((p,i)=>`<div class="ph"><img src="${urls[i]}" alt="Photo ${i+1}"><button type="button" data-phdel="${p.id}" aria-label="Remove photo ${i+1}">${I.x}</button></div>`).join(''));
+    const canFiles = photos.length && navigator.canShare && navigator.canShare({files:[new File([photos[0].blob],'p.jpg',{type:'image/jpeg'})]});
+    sendBtn.innerHTML = photos.length ? `${I.wa} Send with ${photos.length} photo${photos.length>1?'s':''}` : `${I.wa} Send to ${who} on WhatsApp`;
+    const h=$('#phHint',w); h.hidden=!photos.length;
+    h.textContent = !photos.length ? '' : canFiles ? 'Your phone’s share menu will open: choose WhatsApp, then the parent’s chat. The message is also copied, so you can paste it if WhatsApp leaves it out.' : 'This browser can’t attach photos to WhatsApp. The photos will be saved to your device and WhatsApp will open with the message, so you can attach them there.';
+  };
+  Media.list(mkey).then(r=>{ photos=r.sort((a,b)=>a.at-b.at); paintPhotos(); });
+  $('#phInput',w).addEventListener('change', async e=>{ const fs=[...e.target.files]; e.target.value=''; if(!fs.length) return; status('Adding photos…');
+    for(const f of fs.slice(0,10)){ const b=await shrinkPhoto(f); photos.push(await Media.add(mkey,b,f.name)); } paintPhotos(); status(''); });
+  $('#phRow',w).addEventListener('click', async e=>{ const b=e.target.closest('[data-phdel]'); if(!b) return; await Media.del(b.dataset.phdel); photos=photos.filter(p=>p.id!==b.dataset.phdel); paintPhotos(); });
+  const markSent = () => { l.sent=l.sent||{}; l.sent[sid]=true; save(); setTimeout(()=>{ closeSheet(); refresh(); toast('Marked as sent'); },500); };
+  sendBtn.addEventListener('click', async ()=>{
+    if(!photos.length){ openWA(s.parentPhone, box.value); markSent(); return; }
+    const first = s.name.split(' ')[0].replace(/[^\w-]/g,'') || 'photo';
+    const files = photos.map((p,i)=>new File([p.blob], `${first}-${l.date}-${i+1}.jpg`, {type:'image/jpeg'}));
+    try{ navigator.clipboard && navigator.clipboard.writeText(box.value).catch(()=>{}); }catch(e){}
+    if(navigator.canShare && navigator.canShare({files})){
+      try{ await navigator.share({files, text: box.value}); markSent(); }
+      catch(err){ if(err && err.name==='AbortError') status('Sharing cancelled. Nothing was sent.'); else status('Couldn’t open the share menu. Try again, or save the photos and send them in WhatsApp.'); }
+      return; }
+    files.forEach(f=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1500); });
+    openWA(s.parentPhone, box.value); markSent(); });
 }
 
 /* ---------- New school year: move students up a level ---------- */
@@ -1730,7 +1787,7 @@ const ACT = {
     if(later){ const c = await choose(`Delete this lesson? It’s part of a weekly series with ${later} more lesson${later>1?'s':''} after it.`, [{label:'Delete only this lesson',cls:'danger'},{label:'Delete this and later lessons',cls:'danger'}]); if(c<0) return;
       if(c===1) S.lessons = S.lessons.filter(x=>!(x.seriesId===l.seriesId && x.date>l.date && x.status==='scheduled')); }
     else if(!(await ask('Delete this lesson and its notes?','Delete lesson','danger'))) return;
-    S.lessons = S.lessons.filter(x=>x.id!==l.id); save(); closeSheet(); refresh(); toast('Lesson deleted'); },
+    S.lessons = S.lessons.filter(x=>x.id!==l.id); Media.clearFor(l.id+'|'); save(); closeSheet(); refresh(); toast('Lesson deleted'); },
   deleteStudent: async d => { const s=stu(d.id); if(!(await ask(`Delete ${s.name}? Their payments are removed and they’re taken off all lessons. To keep their history, untick “Currently teaching” instead.`,'Delete student','danger'))) return;
     S.students=S.students.filter(x=>x.id!==s.id); S.payments=S.payments.filter(p=>p.studentId!==s.id);
     S.lessons.forEach(l=>l.studentIds=l.studentIds.filter(i=>i!==s.id)); S.lessons=S.lessons.filter(l=>l.studentIds.length||l.title);
