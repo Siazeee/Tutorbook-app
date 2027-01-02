@@ -450,6 +450,32 @@ function upcomingExams(sid, from, within){
   return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
 /* Fees */
+const LEVEL_GROUPS = [['Preschool',['N1','N2','K1','K2']],['Primary',['P1','P2','P3','P4','P5','P6']],['Secondary',['S1','S2','S3','S4','S5']],['Junior College',['JC1','JC2']],['Others',['Adult']]];
+const ALL_LEVELS = LEVEL_GROUPS.flatMap(g=>g[1]);
+const STREAMS = ['G1','G2','G3','International'];
+const normLevel = lv => { const t=String(lv||'').trim(); let m;
+  if((m=t.match(/^(?:p|pri|primary)\s*([1-6])$/i))) return 'P'+m[1];
+  if((m=t.match(/^(?:s|sec|secondary)\s*([1-5])$/i))) return 'S'+m[1];
+  if((m=t.match(/^jc\s*([12])$/i))) return 'JC'+m[1];
+  if(/^(n1|n2|k1|k2)$/i.test(t)) return t.toUpperCase(); if(/^adult$/i.test(t)) return 'Adult'; return t; };
+const isSec = lv => /^S[1-5]$/.test(normLevel(lv));
+const levelLabel = s => { const lv=normLevel(s?.level); return lv ? lv + (isSec(lv) && s.stream ? ' '+s.stream : '') : ''; };
+function subjectCatalog(level, stream){
+  const lv = normLevel(level), MT = ['Chinese','Malay','Tamil'];
+  if(/^(N1|N2|K1|K2)$/.test(lv)) return [['Subjects',['English','Math',...MT]]];
+  if(/^P[1-6]$/.test(lv)) return [['Subjects',['English','Math','Science',...MT]]];
+  if(/^S[12]$/.test(lv)) return [['Languages',['English',...MT,'Higher Chinese']],['Maths and Science',['Math','Science']],['Humanities & Arts',['Geography','Literature','History','Social Studies','Art','Music']],['Tech',['D&T','FCE']]];
+  if(/^S[3-5]$/.test(lv)){
+    const g = stream==='G1'||stream==='G2' ? stream : 'G3';
+    return [['Languages',['English',...MT]],
+      ['Mathematics', g==='G1' ? ['Mathematics'] : ['Elementary Mathematics','Additional Mathematics']],
+      ['Sciences', g==='G1' ? ['General Science'] : g==='G2' ? ['Combined Physics','Combined Chemistry','Combined Biology'] : ['Pure Physics','Pure Chemistry','Pure Biology','Combined Physics','Combined Chemistry','Combined Biology']],
+      ['Humanities & Arts', g==='G1' ? ['Art','Music'] : g==='G2' ? ['Geography','History','Literature','Art'] : ['Geography','History','Literature','Economics','Art','Music','Drama']],
+      ['Tech & Commerce', g==='G1' ? ['Computing','D&T','NFS','Elements of Business Skills','Mobile Robotics','Retail Operations'] : g==='G2' ? ['Computing','D&T','NFS','POA'] : ['Computing','D&T','NFS','POA','Electronics','Exercise & Sports Science']]];
+  }
+  if(/^JC[12]$/.test(lv)) return [['Subjects',['General Paper','H1 Mathematics','H2 Mathematics','H2 Physics','H2 Chemistry','H2 Biology','H2 Economics','H1 Chinese']]];
+  return [['Subjects',['English','Math','Science','Chinese','Programming']]];
+}
 const COMMON_SUBJECTS = ['Math','E-Math','A-Math','Science','Physics','Chemistry','Biology','English','Chinese','Malay','Tamil','Programming'];
 const studentSubjects = s => { if(!s) return []; if(Array.isArray(s.subjects) && s.subjects.length) return s.subjects; return String(s.subject||'').split(/\s*(?:,|\/|&|\band\b)\s*/i).map(x=>x.trim()).filter(Boolean); };
 const subjectsLabel = s => studentSubjects(s).join(', ');
@@ -543,13 +569,16 @@ function feeReminder(s, m){
 const SUBJ = [
   [/a[\s-]?math|add(itional)? math/i,'#B79CFF','∑'],
   [/math|maths/i,'#8FA8FF','÷'],
+  [/d&t|design|\bnfs\b|nutrition|\bpoa\b|accounts|electronics|business|robotics|retail|\bfce\b|consumer/i,'#E0B07A','Tc'],
   [/sci|physics|chem|bio/i,'#6FD3B6','Sc'],
-  [/eng|english|gp|literature/i,'#F29AB7','Aa'],
+  [/eng|english|general paper|literature/i,'#F29AB7','Aa'],
   [/chinese|mandarin|华文|中文/i,'#F2A271','中'],
   [/malay|tamil/i,'#E39BE0','Bm'],
-  [/program|coding|scratch|python|c#|c\+\+|react|java/i,'#EBC56E','</>'],
+  [/program|coding|computing|scratch|python|c#|c\+\+|react|java/i,'#EBC56E','</>'],
+  [/geog|history|social|econ/i,'#8FC3E8','Hu'],
+  [/\bart\b|music|drama/i,'#D7A4F0','Ar'],
 ];
-const SUBJ_LIGHT = ['#7A4BD8','#3F5BD8','#0F8F7A','#C2456E','#C8601F','#A8449F','#A77A0E'];
+const SUBJ_LIGHT = ['#7A4BD8','#3F5BD8','#9A5B1A','#0F8F7A','#C2456E','#C8601F','#A8449F','#A77A0E','#2F77A8','#8E45B8'];
 const isLight = () => document.documentElement.getAttribute('data-theme')==='light';
 const subj = s => { for(let i=0;i<SUBJ.length;i++){ const [re,c,g]=SUBJ[i]; if(re.test(s||'')) return {c: isLight()?SUBJ_LIGHT[i]:c, g}; } return {c: isLight()?'#6B7385':'#9AA3B8', g:'✎'}; };
 const ACCENTS = {
@@ -733,7 +762,7 @@ SCREENS.students = () => {
   h += `<label class="search">${I.search}<input class="input" id="q" placeholder="Search students" value="${esc(view.q)}" autocomplete="off"></label>`;
   const card = s => { const nl=nextLessonFor(s.id); const f=feeStatus(s,ym(today()));
     return `<button class="scard" data-act="openStudent" data-id="${s.id}" data-q="${esc((s.name+' '+s.level+' '+s.subject+' '+(s.location||'')+' '+(s.parentName||'')).toLowerCase())}">${avatar(s)}<div class="grow"><div class="t">${esc(s.name)}</div>
-      <div class="meta"><span><i class="sdot" style="--c:${subjectColor(s.subject)}"></i>${esc([s.level,subjectsLabel(s)].filter(Boolean).join(' '))}</span>${nl?`<span>${I.clock}${esc(fmtDate(nl.date))}, ${fmtTime(nl.start)}</span>`:''}</div></div>
+      <div class="meta"><span><i class="sdot" style="--c:${subjectColor(s.subject)}"></i>${esc([levelLabel(s),subjectsLabel(s)].filter(Boolean).join(' '))}</span>${nl?`<span>${I.clock}${esc(fmtDate(nl.date))}, ${fmtTime(nl.start)}</span>`:''}</div></div>
       ${owing(f)?feePill(f):''}${I.chev}</button>`; };
   h += `<div id="slist">${act.map(card).join('')}</div>`;
   if(old.length) h += `<div class="sec"><h2>Past students</h2></div><div id="slist2">${old.map(card).join('')}</div>`;
@@ -815,7 +844,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.3, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.4, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -962,7 +991,7 @@ function lessonForm(id, preset={}){
     const pick = subs.find(x=>x.toLowerCase()===String(curSubject).toLowerCase()) || subs[0] || '';
     const sel = $('#lfSubject',f); sel.innerHTML = subs.map(x=>`<option value="${esc(x)}" ${x===pick?'selected':''}>${esc(x)}</option>`).join('') + (studs.length ? '' : `<option value="__other" ${!subs.length?'selected':''}>Other…</option>`);
     $('#lfOther',f).hidden = sel.value!=='__other';
-    const lv = $('#lfLevel',f), levels=[...new Set(studs.map(s=>s.level).filter(Boolean))];
+    const lv = $('#lfLevel',f), levels=[...new Set(studs.map(s=>levelLabel(s)).filter(Boolean))];
     if(studs.length){ lv.value = levels.join(', '); lv.readOnly = true; lv.style.opacity='.75'; $('#lfHint',f).textContent = levels.length ? `Level comes from ${studs.length>1?'the students’ profiles':firstName(studs[0].name)+'’s profile'}. To change it, edit the student.` : 'No level saved in the student’s profile yet.'; }
     else { lv.readOnly = false; lv.style.opacity=''; $('#lfHint',f).textContent=''; }
   };
@@ -1024,11 +1053,12 @@ function studentForm(id){
   openSheet(()=>`<form id="stForm">
     <div class="form-card"><div class="fc-title">${I.user} Student</div>
       <label class="field"><span>Name</span><input class="input" name="name" value="${esc(v.name)}" required autocomplete="off" placeholder="e.g. Auni"></label>
-      <label class="field"><span>Level</span><input class="input" name="level" list="lvl2" value="${esc(v.level)}" placeholder="e.g. P2"></label>
-      ${(()=>{ const mine=studentSubjects(v); const extra=[...new Set(S.students.flatMap(studentSubjects))].filter(x=>!COMMON_SUBJECTS.some(c=>c.toLowerCase()===x.toLowerCase()));
-        const all=[...COMMON_SUBJECTS, ...extra]; const has=x=>mine.some(m=>m.toLowerCase()===x.toLowerCase()); const others=mine.filter(m=>!all.some(a=>a.toLowerCase()===m.toLowerCase()));
-        return `<span class="label" style="margin-top:0">Subjects enrolled</span><div class="chips" style="margin-bottom:10px">${all.map(x=>`<label class="chip" style="--c:${subjectColor(x)}"><input type="checkbox" name="subjects" value="${esc(x)}" ${has(x)?'checked':''}><span class="dot"></span>${esc(x)}</label>`).join('')}</div>
-        <label class="field"><span>Other subjects (optional, separate with commas)</span><input class="input" name="subjectsOther" value="${esc(others.join(', '))}" placeholder="e.g. Scratch, Phonics"></label>`; })()}
+      ${(()=>{ const lv=normLevel(v.level), known=ALL_LEVELS.includes(lv);
+        return `<label class="field"><span>Level</span><select class="input" name="level" id="sfLevel"><option value="" ${!lv?'selected':''} disabled>Choose a level</option>${LEVEL_GROUPS.map(([g,ls])=>`<optgroup label="${g}">${ls.map(x=>`<option value="${x}" ${x===lv?'selected':''}>${x==='Adult'?'Adult':x}</option>`).join('')}</optgroup>`).join('')}<option value="__other" ${lv&&!known?'selected':''}>Other…</option></select></label>
+        <label class="field" id="sfLevelOther" ${lv&&!known?'':'hidden'}><span>Level name</span><input class="input" name="levelOther" value="${esc(lv&&!known?v.level:'')}" placeholder="e.g. Poly Year 1"></label>
+        <div id="sfStreamBox" ${isSec(lv)?'':'hidden'}><span class="label" style="margin-top:0">Subject level</span><div class="chips" style="margin-bottom:12px">${STREAMS.map(x=>`<label class="chip"><input type="radio" name="stream" value="${x}" ${(v.stream||'G3')===x?'checked':''}>${x}</label>`).join('')}</div></div>
+        <div id="sfSubjects"></div>
+        <label class="field"><span>Other subjects (optional, separate with commas)</span><input class="input" name="subjectsOther" value="" placeholder="e.g. Scratch, Phonics"></label>`; })()}
       <label class="field"><span>School (optional)</span><input class="input" name="school" value="${esc(v.school)}"></label>
       <label class="field"><span>Usual location</span><input class="input" name="location" value="${esc(v.location)}" placeholder="e.g. Tampines home, Online"></label></div>
     <div class="form-card"><div class="fc-title">${I.wa} Parent</div>
@@ -1054,6 +1084,22 @@ function studentForm(id){
     <button class="btn block" type="submit">${s?'Save changes':'Add student'}</button>
     ${s?`<div class="card" style="margin-top:18px"><button class="set-row danger-row" style="width:100%" type="button" data-act="deleteStudent" data-id="${s.id}"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left"><b>Delete student</b><div class="muted small">To keep their history, untick “Currently teaching” instead</div></div></button></div>`:''}</form>`, s?'Edit student':'New student', true);
   const sf = $('#stForm', topWrap());
+  const ALIAS = {'a-math':'Additional Mathematics','amath':'Additional Mathematics','a math':'Additional Mathematics','add math':'Additional Mathematics','e-math':'Elementary Mathematics','emath':'Elementary Mathematics','e math':'Elementary Mathematics','combined chem':'Combined Chemistry','combined phy':'Combined Physics','combined bio':'Combined Biology','geog':'Geography','lit':'Literature','hcl':'Higher Chinese','d and t':'D&T','design and technology':'D&T','design & technology':'D&T','nutrition and food science':'NFS','principles of accounts':'POA'};
+  let picked = studentSubjects(v).map(x=>ALIAS[x.toLowerCase()]||x); let firstPaint = true;
+  const paintSubjects = () => {
+    const lvSel = sf.level.value, lv = lvSel==='__other' ? sf.levelOther.value : lvSel, stream = (sf.querySelector('input[name=stream]:checked')||{}).value;
+    $('#sfLevelOther',sf).hidden = lvSel!=='__other'; $('#sfStreamBox',sf).hidden = !isSec(lv);
+    const groups = subjectCatalog(lv, stream), allowed = groups.flatMap(g=>g[1]);
+    const box = $('#sfSubjects',sf);
+    if(!firstPaint) picked = [...box.querySelectorAll('input[name=subjects]:checked')].map(x=>x.value).concat(picked.filter(x=>!box.querySelector(`input[name=subjects][value="${CSS.escape(x)}"]`)));
+    const on = x => picked.some(p=>p.toLowerCase()===x.toLowerCase());
+    box.innerHTML = groups.map(([g,list])=>`<span class="label" style="margin-top:${g===groups[0][0]?0:4}px">${groups.length>1?esc(g):'Subjects enrolled'}</span><div class="chips" style="margin-bottom:10px">${list.map(x=>`<label class="chip" style="--c:${subjectColor(x)}"><input type="checkbox" name="subjects" value="${esc(x)}" ${on(x)?'checked':''}><span class="dot"></span>${esc(x)}</label>`).join('')}</div>`).join('');
+    if(firstPaint){ const extra = picked.filter(p=>!allowed.some(a=>a.toLowerCase()===p.toLowerCase())); if(extra.length) sf.subjectsOther.value = extra.join(', '); firstPaint=false; }
+    picked = picked.filter(p=>allowed.some(a=>a.toLowerCase()===p.toLowerCase()));
+  };
+  paintSubjects();
+  sf.addEventListener('change', e=>{ if(['level','stream'].includes(e.target.name) || e.target.name==='levelOther') paintSubjects(); });
+  sf.levelOther.addEventListener('input', ()=>paintSubjects());
   const hint = () => { const fd=new FormData(sf); const r=+fd.get('rate');
     $('#rateHint',sf).textContent = !r ? '' : fd.get('rateType')==='month' ? `A fixed ${money(r)} each month that has lessons.` : `A 1-hour lesson is ${money(r)}, 1h 30m is ${money(r*1.5)} and 2h is ${money(r*2)}.`; const type=fd.get('payType')||'day'; const m=ym(today()); const day=Math.min(31,Math.max(1,+fd.get('payDay')||1)); const when=fd.get('payWhen');
     $('#payDayBox',sf).hidden = type!=='day'; const ab=$('#agencyBox',sf); if(ab) ab.hidden = fd.get('source')!=='agency';
@@ -1061,7 +1107,10 @@ function studentForm(id){
       : `Example: ${MONL[+m.slice(5)-1]} fees are due on ${day} ${MONL[+(when==='next'?addMonths(m,1):m).slice(5)-1]}.${day>28?' In shorter months, the last day of the month is used.':''}`; };
   sf.addEventListener('input', hint); sf.addEventListener('change', hint); hint();
   sf.addEventListener('submit', e=>{ e.preventDefault(); const fd=new FormData(e.target);
-    const d = { pay: { type: fd.get('payType')||'day', day: Math.min(31,Math.max(1,+fd.get('payDay')||1)), when: fd.get('payWhen')||'same' } }; ['name','level','school','location','parentName','parentPhone','rateType'].forEach(k=>d[k]=(fd.get(k)||'').trim());
+    const d = { pay: { type: fd.get('payType')||'day', day: Math.min(31,Math.max(1,+fd.get('payDay')||1)), when: fd.get('payWhen')||'same' } }; ['name','school','location','parentName','parentPhone','rateType'].forEach(k=>d[k]=(fd.get(k)||'').trim());
+    d.level = fd.get('level')==='__other' ? String(fd.get('levelOther')||'').trim() : String(fd.get('level')||'').trim();
+    if(!d.level){ toast('Choose a level'); return; }
+    d.stream = isSec(d.level) ? (fd.get('stream')||'G3') : '';
     d.subjects=[...new Set([...fd.getAll('subjects'), ...String(fd.get('subjectsOther')||'').split(',').map(x=>x.trim()).filter(Boolean)])]; d.subject=d.subjects[0]||'';
     if(!d.subjects.length){ toast('Choose at least one subject'); return; } d.rate = fd.get('rate')===''?'':+fd.get('rate');
     d.updates = !!fd.get('updates');
@@ -1079,7 +1128,7 @@ function studentSheet(id){
     const all = lessonsFor(id); const up = all.filter(l=>l.date>=t && l.status!=='cancelled').slice(0,4);
     const past = all.filter(l=>l.date<=t && l.status==='done').reverse().slice(0,6);
     const months = [0,-1,-2].map(n=>addMonths(ym(t),n));
-    let h = `<div class="s-hero" style="--c:${c}"><div style="display:flex;gap:14px;align-items:center">${avatar(s,'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(s.name)}</h2><div style="opacity:.9">${esc([s.level,subjectsLabel(s)].filter(Boolean).join(' '))}${s.school?', '+esc(s.school):''}</div></div></div>
+    let h = `<div class="s-hero" style="--c:${c}"><div style="display:flex;gap:14px;align-items:center">${avatar(s,'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(s.name)}</h2><div style="opacity:.9">${esc([levelLabel(s),subjectsLabel(s)].filter(Boolean).join(' '))}${s.school?', '+esc(s.school):''}</div></div></div>
       <div class="kv" style="margin-top:14px">${s.source==='agency'&&S.settings.agencyOn!==false?`<span>${I.users}Through ${esc(s.agency||'an agency')}${s.trialOutcome==='stopped'?', stopped after the trial':s.commLessons?`, first ${s.commLessons} lesson${s.commLessons>1?'s':''} are commission`:''}</span>`:''}${s.parentName||s.parentPhone?`<span>${I.phone}${esc([s.parentName,s.parentPhone].filter(Boolean).join(', '))}</span>`:''}${s.location?`<span>${I.pin}${esc(s.location)}</span>`:''}${s.rate?`<span>${I.money}${money(s.rate)} per ${s.rateType==='month'?'month':'hour'}, paid ${esc(planLabel(s))}</span>`:''}</div></div>
       <div class="tiles"><button class="tile wa" data-act="waBlank" data-id="${s.id}">${I.wa}WhatsApp</button><button class="tile" data-act="newLesson" data-sid="${s.id}">${I.cal}Schedule</button><button class="tile" data-act="payStudent" data-id="${s.id}">${I.money}Fees</button><button class="tile" data-act="editStudent" data-id="${s.id}">${I.edit}Edit</button></div>
       <span class="label">Currently learning</span>
@@ -1625,10 +1674,10 @@ function exportIcs(){
 
 /* ---------- Sample data ---------- */
 function loadSample(){
-  const t = today(); const mk = (name,level,subject,location,parentName,phone,rate,rateType,learning,exams) => { const s={id:uid(),name,level,subject,school:'',location,parentName,parentPhone:phone,rate,rateType,active:true,learning,notes:'',exams:exams.map(([title,off])=>({id:uid(),title,date:addDays(t,off)}))}; S.students.push(s); return s; };
+  const t = today(); const mk = (name,level,subject,location,parentName,phone,rate,rateType,learning,exams) => { const s={id:uid(),name,level,subject,subjects:[subject],stream:/^S[1-5]$/.test(level)?'G3':'',school:'',location,parentName,parentPhone:phone,rate,rateType,active:true,learning,notes:'',exams:exams.map(([title,off])=>({id:uid(),title,date:addDays(t,off)}))}; S.students.push(s); return s; };
   const a = mk('Ethan Tan','P5','Math','Tampines (home)','Mrs Tan','9123 4567',60,'hour','Fractions and ratio word problems; model drawing',[['School SA1',120]]);
   const b = mk('Chloe Lim','P6','Math','Punggol (home)','Mr Lim','9876 5432',320,'month','PSLE revision: heuristics, speed and percentage',[['PSLE Math Paper 1',300],['Prelim practice paper',12]]);
-  const c = mk('Aiden Koh','S3','A-Math','Online','Ms Koh','8234 5678',70,'hour','Quadratic functions and surds',[['WA1',25]]);
+  const c = mk('Aiden Koh','S3','Additional Mathematics','Online','Ms Koh','8234 5678',70,'hour','Quadratic functions and surds',[['WA1',25]]);
   const d = mk('Zara Ng','P2','Math','Bedok centre','Mrs Ng','9345 6789',45,'hour','Addition and subtraction within 1000; money',[]);
   const e = mk('Ryan Lee','Adult','Programming','Online','Ryan','9456 7890',70,'hour','C# basics: loops and methods',[]);
   const NOTES = { [a.id]:['Fractions: Ethan added fractions with unlike denominators accurately after a short recap\nRatio: we worked through before-and-after problems, and he set up the ratios correctly with some guidance','Assessment book p. 34–36','Continue with ratio, focusing on repeated identity questions'],
