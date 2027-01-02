@@ -165,7 +165,15 @@ svg.i *{stroke-width:1.6}
 .btn:active,.tile:active,.lcard:active,.wd:active,.scard:active{transform:scale(.985)}
 .btn[disabled]{opacity:.45}
 .btns{display:flex;gap:10px} .btns > *{flex:1}
-.textlink{color:var(--coral);font-weight:600;font-size:15px;display:block;margin:22px auto 4px;padding:8px}
+.textlink{display:flex;align-items:center;justify-content:center;gap:8px;margin:22px auto 4px;padding:11px 20px;min-height:44px;border-radius:999px;font-weight:600;font-size:15px;color:var(--coral);background:var(--coral-soft);border:1px solid color-mix(in srgb,var(--coral) 45%,transparent);transition:background .15s,border-color .15s}
+.textlink svg{width:17px;height:17px}
+.sh-foot .btn{white-space:nowrap;padding:0 14px;font-size:15.5px;gap:7px}
+.sh-foot .btn svg{width:18px;height:18px}
+.textlink:hover{background:color-mix(in srgb,var(--coral) 22%,transparent);border-color:var(--coral)}
+.textlink:active{transform:scale(.97)}
+.textlink.quiet{color:var(--ink-2);background:var(--card);border-color:var(--line-2)}
+.textlink.quiet svg{color:var(--gold)}
+.textlink.quiet:hover{background:var(--card-2);border-color:var(--gold-line);color:var(--ink)}
 
 /* Tiles */
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
@@ -820,11 +828,11 @@ function lessonSheet(id){
         <label class="field"><span>Private remarks <small class="muted">(e.g. exam, payment, reschedule)</small></span><textarea class="input" rows="2" data-bind="${l.id}.remarks" placeholder="Only shared if you choose to include it">${esc(l.remarks)}</textarea></label></div>`;
       const sentAll = stus.length && stus.every(s=>!needsUpdate({...l,status:'done'}, s.id));
       h += `<div class="step"><span class="num ${sentAll&&l.status==='done'?'done':''}">${sentAll&&l.status==='done'?'✓':'3'}</span><h3>Parent update</h3></div><div class="card">${stus.map(s=>{const sent=(l.sent||{})[s.id]; return `<button class="row" data-act="compose" data-id="${l.id}" data-sid="${s.id}"><span class="ic mint">${I.wa}</span><div class="grow"><div class="t">${esc(s.parentName||'Parent')} <span class="muted" style="font-weight:500">(${esc(firstName(s.name))})</span></div><div class="d">${s.parentPhone?esc(s.parentPhone):'No WhatsApp number saved'}</div></div>${sent==='skipped'?`<span class="pill">Skipped</span>`:sent?`<span class="pill mint">${I.check} Sent</span>`:!wantsUpdates(s.id)?`<span class="pill">Optional</span>`:`<span class="cta wa">Write</span>`}</button>`;}).join('')}</div>
-      ${stus.some(s=>needsUpdate({...l,status:'done'},s.id))?`<button class="textlink" style="color:var(--ink-3);margin-top:8px" data-act="skipUpdate" data-id="${l.id}">No update needed for this lesson</button>`:stus.some(s=>(l.sent||{})[s.id]==='skipped')?`<button class="textlink" style="color:var(--ink-3);margin-top:8px" data-act="unskipUpdate" data-id="${l.id}">Undo skip</button>`:''}`;
+      ${stus.some(s=>needsUpdate({...l,status:'done'},s.id))?`<button class="textlink quiet" style="margin-top:12px" data-act="skipUpdate" data-id="${l.id}">${I.ban} No update needed for this lesson</button>`:stus.some(s=>(l.sent||{})[s.id]==='skipped')?`<button class="textlink quiet" style="margin-top:12px" data-act="unskipUpdate" data-id="${l.id}">${I.undo} Undo skip</button>`:''}`;
       foot = l.status!=='done' ? `<button class="btn mint block" data-act="complete" data-id="${l.id}">${I.check} Complete lesson${stus.length===1&&wantsUpdates(stus[0].id)&&S.settings.openUpdateAfter!==false?' and write update':''}</button>`
                                : `<div class="btns"><button class="btn ghost" data-act="setStatus" data-id="${l.id}" data-v="scheduled">${I.undo} Not completed</button>${stus.length===1?`<button class="btn wa" data-act="compose" data-id="${l.id}" data-sid="${stus[0].id}">${I.wa} Parent update</button>`:''}</div>`;
     }
-    h += `<button class="textlink" data-act="deleteLesson" data-id="${l.id}">Delete lesson</button>`;
+    h += `<button class="textlink" style="margin-top:28px" data-act="deleteLesson" data-id="${l.id}">${I.trash} Delete lesson</button>`;
     return {html:h, foot, hero:true};
   }, ()=>lessonTitle(lessonById(id)||{studentIds:[]}));
 }
@@ -939,7 +947,7 @@ function studentForm(id){
     <datalist id="lvl2">${['N1','N2','K1','K2','P1','P2','P3','P4','P5','P6','S1','S2','S3','S4','S5','JC1','JC2','Adult'].map(x=>`<option value="${x}">`).join('')}</datalist>
     <datalist id="sub2">${['Math','A-Math','E-Math','Science','English','Chinese','Programming'].map(x=>`<option value="${x}">`).join('')}</datalist>
     <button class="btn block" type="submit">${s?'Save changes':'Add student'}</button>
-    ${s?`<button class="textlink" type="button" data-act="deleteStudent" data-id="${s.id}">Delete student</button>`:''}</form>`, s?'Edit student':'New student', true);
+    ${s?`<button class="textlink" type="button" data-act="deleteStudent" data-id="${s.id}">${I.trash} Delete student</button>`:''}</form>`, s?'Edit student':'New student', true);
   const sf = $('#stForm', topWrap());
   const hint = () => { const fd=new FormData(sf); const r=+fd.get('rate');
     $('#rateHint',sf).textContent = !r ? '' : fd.get('rateType')==='month' ? `A fixed ${money(r)} each month that has lessons.` : `A 1-hour lesson is ${money(r)}, 1h 30m is ${money(r*1.5)} and 2h is ${money(r*2)}.`; const type=fd.get('payType')||'day'; const m=ym(today()); const day=Math.min(31,Math.max(1,+fd.get('payDay')||1)); const when=fd.get('payWhen');
