@@ -364,6 +364,7 @@ html[data-theme="light"] .cta.wa, html[data-theme="light"] .btn.wa{color:#fff}
 .cta.ghost:hover{border-color:var(--gold-line);color:var(--ink)}
 .danger-row b{color:var(--coral);font-weight:600}
 .danger-row:hover{background:var(--coral-soft)}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -449,6 +450,9 @@ function upcomingExams(sid, from, within){
   return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
 /* Fees */
+const COMMON_SUBJECTS = ['Math','E-Math','A-Math','Science','Physics','Chemistry','Biology','English','Chinese','Malay','Tamil','Programming'];
+const studentSubjects = s => { if(!s) return []; if(Array.isArray(s.subjects) && s.subjects.length) return s.subjects; return String(s.subject||'').split(/\s*(?:,|\/|&|\band\b)\s*/i).map(x=>x.trim()).filter(Boolean); };
+const subjectsLabel = s => studentSubjects(s).join(', ');
 const lessonBilling = l => { const b=l.billing||'normal'; if(b==='trial' && S.settings.trialOn===false) return 'normal'; if(b==='commission' && S.settings.agencyOn===false) return 'normal'; return b; };
 const isAgencyTrial = (s, l) => S.settings.agencyOn!==false && S.settings.trialOn!==false && s && s.source==='agency' && lessonBilling(l)==='trial';
 function agencyTrialPay(s, l){
@@ -729,7 +733,7 @@ SCREENS.students = () => {
   h += `<label class="search">${I.search}<input class="input" id="q" placeholder="Search students" value="${esc(view.q)}" autocomplete="off"></label>`;
   const card = s => { const nl=nextLessonFor(s.id); const f=feeStatus(s,ym(today()));
     return `<button class="scard" data-act="openStudent" data-id="${s.id}" data-q="${esc((s.name+' '+s.level+' '+s.subject+' '+(s.location||'')+' '+(s.parentName||'')).toLowerCase())}">${avatar(s)}<div class="grow"><div class="t">${esc(s.name)}</div>
-      <div class="meta"><span><i class="sdot" style="--c:${subjectColor(s.subject)}"></i>${esc([s.level,s.subject].filter(Boolean).join(' '))}</span>${nl?`<span>${I.clock}${esc(fmtDate(nl.date))}, ${fmtTime(nl.start)}</span>`:''}</div></div>
+      <div class="meta"><span><i class="sdot" style="--c:${subjectColor(s.subject)}"></i>${esc([s.level,subjectsLabel(s)].filter(Boolean).join(' '))}</span>${nl?`<span>${I.clock}${esc(fmtDate(nl.date))}, ${fmtTime(nl.start)}</span>`:''}</div></div>
       ${owing(f)?feePill(f):''}${I.chev}</button>`; };
   h += `<div id="slist">${act.map(card).join('')}</div>`;
   if(old.length) h += `<div class="sec"><h2>Past students</h2></div><div id="slist2">${old.map(card).join('')}</div>`;
@@ -811,7 +815,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.2, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.3, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -933,8 +937,9 @@ function lessonForm(id, preset={}){
       ${active.length?`<div class="chips" style="margin-bottom:12px">${active.map(s=>`<label class="chip" style="--c:${subjectColor(s.subject)}"><input type="checkbox" name="sid" value="${s.id}" ${sel.has(s.id)?'checked':''} data-fill="${esc(JSON.stringify({subject:s.subject,level:s.level,location:s.location}))}"><span class="dot"></span>${esc(s.name)}</label>`).join('')}</div>`:`<p class="hint">No students yet. Give this lesson a title instead.</p>`}
       <label class="field"><span>Class name (optional, for groups)</span><input class="input" name="title" value="${esc(v.title)}" placeholder="Leave blank to show student names"></label></div>
     <div class="form-card"><div class="fc-title">${I.book} What and where</div>
-      <div class="grid2"><label class="field"><span>Subject</span><input class="input" name="subject" value="${esc(v.subject)}" required placeholder="Math"></label><label class="field"><span>Level</span><input class="input" name="level" list="lvlList" value="${esc(v.level)}" placeholder="P5"></label></div>
-      <div class="chips" style="margin:-2px 0 14px">${subs.map(s=>`<button type="button" class="chip" data-fillk="subject" data-v="${esc(s)}"><span class="dot" style="--c:${subjectColor(s)}"></span>${esc(s)}</button>`).join('')}</div>
+      <div class="grid2"><label class="field"><span>Subject</span><select class="input" name="subject" id="lfSubject"></select></label><label class="field"><span>Level</span><input class="input" name="level" id="lfLevel" list="lvlList" value="${esc(v.level)}" placeholder="e.g. P5"></label></div>
+      <label class="field" id="lfOther" hidden><span>Subject name</span><input class="input" name="subjectOther" placeholder="e.g. Phonics"></label>
+      <p class="hint" id="lfHint"></p>
       <label class="field"><span>Location</span><input class="input" name="location" value="${esc(v.location)}" placeholder="Home address, centre or Online"></label>
       ${locs.length?`<div class="chips" style="margin:-2px 0 14px">${locs.slice(0,4).map(s=>`<button type="button" class="chip" data-fillk="location" data-v="${esc(s)}">${I.pin}${esc(s)}</button>`).join('')}</div>`:''}</div>
     <div class="form-card"><div class="fc-title">${I.clock} When</div>
@@ -948,14 +953,31 @@ function lessonForm(id, preset={}){
     <datalist id="lvlList">${['N1','N2','K1','K2','P1','P2','P3','P4','P5','P6','S1','S2','S3','S4','S5','JC1','JC2','Adult'].map(s=>`<option value="${s}">`).join('')}</datalist>
     <button class="btn block" type="submit">${l?'Save changes':'Schedule lesson'}</button></form>`, l?'Edit lesson':'New lesson', true);
   const f = $('#lessonForm', topWrap());
+  let curSubject = v.subject || '';
+  const syncSL = () => {
+    const studs = [...f.querySelectorAll('input[name=sid]:checked')].map(x=>stu(x.value)).filter(Boolean);
+    let subs = [...new Set(studs.flatMap(studentSubjects))];
+    if(!studs.length) subs = [...new Set([...S.students.flatMap(studentSubjects), ...COMMON_SUBJECTS])];
+    if(curSubject && !subs.some(x=>x.toLowerCase()===curSubject.toLowerCase()) && (!studs.length || (l && studs.length))) subs.unshift(curSubject);
+    const pick = subs.find(x=>x.toLowerCase()===String(curSubject).toLowerCase()) || subs[0] || '';
+    const sel = $('#lfSubject',f); sel.innerHTML = subs.map(x=>`<option value="${esc(x)}" ${x===pick?'selected':''}>${esc(x)}</option>`).join('') + (studs.length ? '' : `<option value="__other" ${!subs.length?'selected':''}>Other…</option>`);
+    $('#lfOther',f).hidden = sel.value!=='__other';
+    const lv = $('#lfLevel',f), levels=[...new Set(studs.map(s=>s.level).filter(Boolean))];
+    if(studs.length){ lv.value = levels.join(', '); lv.readOnly = true; lv.style.opacity='.75'; $('#lfHint',f).textContent = levels.length ? `Level comes from ${studs.length>1?'the students’ profiles':firstName(studs[0].name)+'’s profile'}. To change it, edit the student.` : 'No level saved in the student’s profile yet.'; }
+    else { lv.readOnly = false; lv.style.opacity=''; $('#lfHint',f).textContent=''; }
+  };
+  syncSL();
   f.addEventListener('click', e=>{ const b=e.target.closest('[data-fillk]'); if(b){ f[b.dataset.fillk].value=b.dataset.v; } });
   f.addEventListener('change', e=>{
     if(e.target.name==='dur') $('#durC',f).hidden = e.target.value!=='custom';
-    if(e.target.name==='sid' && e.target.checked){ const d=JSON.parse(e.target.dataset.fill); ['subject','level','location'].forEach(k=>{ if(!f[k].value && d[k]) f[k].value=d[k]; }); } });
+    if(e.target.id==='lfSubject'){ curSubject = e.target.value==='__other' ? curSubject : e.target.value; $('#lfOther',f).hidden = e.target.value!=='__other'; }
+    if(e.target.name==='sid'){ if(e.target.checked){ const d=JSON.parse(e.target.dataset.fill); if(!f.location.value && d.location) f.location.value=d.location; } syncSL(); } });
   f.addEventListener('submit', e=>{ e.preventDefault();
     const fd = new FormData(f); const ids = fd.getAll('sid');
     const dur = fd.get('dur')==='custom' ? (+fd.get('durCustom')||60) : (+fd.get('dur')||60);
-    const data = { studentIds: ids, title: fd.get('title').trim(), subject: fd.get('subject').trim(), level: fd.get('level').trim(), location: fd.get('location').trim(), date: fd.get('date'), start: fd.get('start'), dur };
+    const subjVal = fd.get('subject')==='__other' ? String(fd.get('subjectOther')||'').trim() : String(fd.get('subject')||'').trim();
+    if(!subjVal){ toast('Choose a subject'); return; }
+    const data = { studentIds: ids, title: fd.get('title').trim(), subject: subjVal, level: fd.get('level').trim(), location: fd.get('location').trim(), date: fd.get('date'), start: fd.get('start'), dur };
     if(!ids.length && !data.title){ toast('Pick a student or add a class name'); return; }
     if(l){
       const shared = {studentIds:data.studentIds,title:data.title,subject:data.subject,level:data.level,location:data.location,dur:data.dur};
@@ -1002,7 +1024,11 @@ function studentForm(id){
   openSheet(()=>`<form id="stForm">
     <div class="form-card"><div class="fc-title">${I.user} Student</div>
       <label class="field"><span>Name</span><input class="input" name="name" value="${esc(v.name)}" required autocomplete="off" placeholder="e.g. Auni"></label>
-      <div class="grid2"><label class="field"><span>Level</span><input class="input" name="level" list="lvl2" value="${esc(v.level)}" placeholder="P2"></label><label class="field"><span>Subject</span><input class="input" name="subject" list="sub2" value="${esc(v.subject)}" placeholder="Math"></label></div>
+      <label class="field"><span>Level</span><input class="input" name="level" list="lvl2" value="${esc(v.level)}" placeholder="e.g. P2"></label>
+      ${(()=>{ const mine=studentSubjects(v); const extra=[...new Set(S.students.flatMap(studentSubjects))].filter(x=>!COMMON_SUBJECTS.some(c=>c.toLowerCase()===x.toLowerCase()));
+        const all=[...COMMON_SUBJECTS, ...extra]; const has=x=>mine.some(m=>m.toLowerCase()===x.toLowerCase()); const others=mine.filter(m=>!all.some(a=>a.toLowerCase()===m.toLowerCase()));
+        return `<span class="label" style="margin-top:0">Subjects enrolled</span><div class="chips" style="margin-bottom:10px">${all.map(x=>`<label class="chip" style="--c:${subjectColor(x)}"><input type="checkbox" name="subjects" value="${esc(x)}" ${has(x)?'checked':''}><span class="dot"></span>${esc(x)}</label>`).join('')}</div>
+        <label class="field"><span>Other subjects (optional, separate with commas)</span><input class="input" name="subjectsOther" value="${esc(others.join(', '))}" placeholder="e.g. Scratch, Phonics"></label>`; })()}
       <label class="field"><span>School (optional)</span><input class="input" name="school" value="${esc(v.school)}"></label>
       <label class="field"><span>Usual location</span><input class="input" name="location" value="${esc(v.location)}" placeholder="e.g. Tampines home, Online"></label></div>
     <div class="form-card"><div class="fc-title">${I.wa} Parent</div>
@@ -1025,7 +1051,6 @@ function studentForm(id){
       <p class="hint" id="payHint"></p>
       ${s?`<label class="chip" style="margin-bottom:14px"><input type="checkbox" name="active" ${v.active!==false?'checked':''}>Currently teaching</label>`:''}</div>
     <datalist id="lvl2">${['N1','N2','K1','K2','P1','P2','P3','P4','P5','P6','S1','S2','S3','S4','S5','JC1','JC2','Adult'].map(x=>`<option value="${x}">`).join('')}</datalist>
-    <datalist id="sub2">${['Math','A-Math','E-Math','Science','English','Chinese','Programming'].map(x=>`<option value="${x}">`).join('')}</datalist>
     <button class="btn block" type="submit">${s?'Save changes':'Add student'}</button>
     ${s?`<div class="card" style="margin-top:18px"><button class="set-row danger-row" style="width:100%" type="button" data-act="deleteStudent" data-id="${s.id}"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left"><b>Delete student</b><div class="muted small">To keep their history, untick “Currently teaching” instead</div></div></button></div>`:''}</form>`, s?'Edit student':'New student', true);
   const sf = $('#stForm', topWrap());
@@ -1036,7 +1061,9 @@ function studentForm(id){
       : `Example: ${MONL[+m.slice(5)-1]} fees are due on ${day} ${MONL[+(when==='next'?addMonths(m,1):m).slice(5)-1]}.${day>28?' In shorter months, the last day of the month is used.':''}`; };
   sf.addEventListener('input', hint); sf.addEventListener('change', hint); hint();
   sf.addEventListener('submit', e=>{ e.preventDefault(); const fd=new FormData(e.target);
-    const d = { pay: { type: fd.get('payType')||'day', day: Math.min(31,Math.max(1,+fd.get('payDay')||1)), when: fd.get('payWhen')||'same' } }; ['name','level','subject','school','location','parentName','parentPhone','rateType'].forEach(k=>d[k]=(fd.get(k)||'').trim()); d.rate = fd.get('rate')===''?'':+fd.get('rate');
+    const d = { pay: { type: fd.get('payType')||'day', day: Math.min(31,Math.max(1,+fd.get('payDay')||1)), when: fd.get('payWhen')||'same' } }; ['name','level','school','location','parentName','parentPhone','rateType'].forEach(k=>d[k]=(fd.get(k)||'').trim());
+    d.subjects=[...new Set([...fd.getAll('subjects'), ...String(fd.get('subjectsOther')||'').split(',').map(x=>x.trim()).filter(Boolean)])]; d.subject=d.subjects[0]||'';
+    if(!d.subjects.length){ toast('Choose at least one subject'); return; } d.rate = fd.get('rate')===''?'':+fd.get('rate');
     d.updates = !!fd.get('updates');
     if(fd.has('source')){ d.source=fd.get('source'); d.agency=(fd.get('agency')||'').trim(); d.commLessons=fd.get('commLessons')===''?0:Math.max(0,Math.floor(+fd.get('commLessons')||0)); }
     if(s){ d.active = !!fd.get('active'); Object.assign(s,d); toast('Student saved'); }
@@ -1052,7 +1079,7 @@ function studentSheet(id){
     const all = lessonsFor(id); const up = all.filter(l=>l.date>=t && l.status!=='cancelled').slice(0,4);
     const past = all.filter(l=>l.date<=t && l.status==='done').reverse().slice(0,6);
     const months = [0,-1,-2].map(n=>addMonths(ym(t),n));
-    let h = `<div class="s-hero" style="--c:${c}"><div style="display:flex;gap:14px;align-items:center">${avatar(s,'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(s.name)}</h2><div style="opacity:.9">${esc([s.level,s.subject].filter(Boolean).join(' '))}${s.school?', '+esc(s.school):''}</div></div></div>
+    let h = `<div class="s-hero" style="--c:${c}"><div style="display:flex;gap:14px;align-items:center">${avatar(s,'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(s.name)}</h2><div style="opacity:.9">${esc([s.level,subjectsLabel(s)].filter(Boolean).join(' '))}${s.school?', '+esc(s.school):''}</div></div></div>
       <div class="kv" style="margin-top:14px">${s.source==='agency'&&S.settings.agencyOn!==false?`<span>${I.users}Through ${esc(s.agency||'an agency')}${s.trialOutcome==='stopped'?', stopped after the trial':s.commLessons?`, first ${s.commLessons} lesson${s.commLessons>1?'s':''} are commission`:''}</span>`:''}${s.parentName||s.parentPhone?`<span>${I.phone}${esc([s.parentName,s.parentPhone].filter(Boolean).join(', '))}</span>`:''}${s.location?`<span>${I.pin}${esc(s.location)}</span>`:''}${s.rate?`<span>${I.money}${money(s.rate)} per ${s.rateType==='month'?'month':'hour'}, paid ${esc(planLabel(s))}</span>`:''}</div></div>
       <div class="tiles"><button class="tile wa" data-act="waBlank" data-id="${s.id}">${I.wa}WhatsApp</button><button class="tile" data-act="newLesson" data-sid="${s.id}">${I.cal}Schedule</button><button class="tile" data-act="payStudent" data-id="${s.id}">${I.money}Fees</button><button class="tile" data-act="editStudent" data-id="${s.id}">${I.edit}Edit</button></div>
       <span class="label">Currently learning</span>
