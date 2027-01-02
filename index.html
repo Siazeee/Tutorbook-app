@@ -447,6 +447,12 @@ const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DOWL = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const MONL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const birthdayInfo = (s, from=today()) => { const b=String(s?.birthday||''); const m=b.match(/^(\d{4})-(\d{2})-(\d{2})$/); if(!m) return null;
+  const by=+m[1], bm=+m[2], bd=+m[3], f=pd(from), fy=f.getFullYear();
+  const on = y => { const last=new Date(y,bm,0).getDate(); return ds(new Date(y,bm-1,Math.min(bd,last))); };
+  let next = on(fy); if(next<from) next = on(fy+1);
+  const ny = +next.slice(0,4), turns = ny-by, age = turns - (next===from?0:1);
+  return { next, days: daysBetween(from,next), turns, age: age>=0?age:null, label: `${bd} ${MONL[bm-1]}` }; };
 const fmtDate = (s,long) => { const d=pd(s); return long ? `${DOWL[d.getDay()]}, ${d.getDate()} ${MONL[d.getMonth()]}` : `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
 const fmtMonth = m => { const [y,mm]=m.split('-').map(Number); return `${MONL[mm-1]} ${y}`; };
 const fmtTime = t => { if(!t) return ''; let [h,m]=t.split(':').map(Number); const ap=h>=12?'pm':'am'; h=h%12||12; return `${h}:${pad(m)} ${ap}`; };
@@ -691,6 +697,7 @@ const I = {
   note: sv('<path d="M6 3.5h9l4 4v13H6z"/><path d="M14.5 3.5v4.5H19M9 12.5h7M9 16h5"/>'),
   send: sv('<path d="M4 12l16-8-6 16-2.5-6.5z"/>'),
   flag: sv('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
+  cake: sv('<path d="M4 21h16M5 21v-8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8M5 15.5c1.2 1 2.3 1 3.5 0s2.3-1 3.5 0 2.3 1 3.5 0 2.3-1 3.5 0M12 11V8M12 5.5c-.8-.8-.8-1.8 0-2.5.8.7.8 1.7 0 2.5z"/>'),
   money: sv('<rect x="3" y="6" width="18" height="12" rx="3"/><circle cx="12" cy="12" r="2.5"/>'),
   user: sv('<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-3.8 4-5.5 7.5-5.5s6.5 1.7 7.5 5.5"/>'),
   phone: sv('<path d="M5 4h3.5l1.5 4-2 1.5a11 11 0 006.5 6.5L16 14l4 1.5V19a1.5 1.5 0 01-1.6 1.5A16 16 0 013.5 5.6 1.5 1.5 0 015 4z"/>'),
@@ -775,6 +782,8 @@ SCREENS.home = () => {
 
   // To do
   const todo = [];
+  S.students.filter(s=>s.active!==false).map(s=>({s,b:birthdayInfo(s,t)})).filter(x=>x.b && x.b.days<=3).sort((a,b)=>a.b.days-b.b.days).forEach(({s,b})=>
+    todo.push(`<div class="row"><span class="ic brand">${I.cake}</span><div class="grow"><div class="t">${esc(s.name)}'s birthday ${b.days===0?'is today':b.days===1?'is tomorrow':'on '+esc(fmtDate(b.next))}</div><div class="d">${b.turns>0&&b.turns<100?`Turning ${b.turns}`:esc(b.label)}</div></div>${s.parentPhone?`<button class="cta wa" data-act="waBirthday" data-id="${s.id}">Wish</button>`:''}</div>`));
   S.students.filter(s=>s.active!==false).forEach(s=>[addMonths(ym(t),-1), ym(t)].forEach(m=>{ const f=feeStatus(s,m); if(!owing(f) || f.days===null || f.days>3) return;
     todo.push(`<button class="row" data-act="payStudent" data-id="${s.id}" data-m="${m}"><span class="ic ${f.key==='overdue'?'coral':'amber'}">${I.money}</span><div class="grow"><div class="t">${esc(s.name)}: ${money(f.due-f.paid)}</div><div class="d">${MON[+m.slice(5)-1]} fees, ${f.key==='overdue'?`overdue since ${pd(f.dueDate).getDate()} ${MON[pd(f.dueDate).getMonth()]}`:f.days===0?'due today':f.days===1?'due tomorrow':`due ${pd(f.dueDate).getDate()} ${MON[pd(f.dueDate).getMonth()]}`}</div></div><span class="cta" style="${f.key==='overdue'?'background:var(--coral-soft);color:var(--coral)':'background:var(--amber-soft);color:var(--amber)'}">Collect</span></button>`); }));
   S.lessons.filter(l=>l.status==='scheduled' && isPast(l) && daysBetween(l.date,t)<=21).sort(sortL).reverse().slice(0,5).forEach(l=>
@@ -910,7 +919,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.6, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.7, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1126,7 +1135,9 @@ function studentForm(id){
         <span class="label" style="margin-top:0">Subjects</span>
         <div class="sp" id="sfSubjects"><div class="sp-sel"></div><div class="sp-find">${I.search}<input class="input" type="search" id="spFind" placeholder="Search or add a subject" autocomplete="off" enterkeyhint="done"></div><button type="button" class="sp-add" id="spAdd" hidden></button><div class="sp-list"></div></div>
         <div id="sfSubjVals"></div>`; })()}
-      <label class="field"><span>School (optional)</span><input class="input" name="school" value="${esc(v.school)}"></label>
+      <div class="grid2"><label class="field"><span>School (optional)</span><input class="input" name="school" list="schoolList" value="${esc(v.school)}" placeholder="e.g. Tampines Pri" autocomplete="off"></label>
+      <label class="field"><span>Birthday (optional)</span><input class="input" type="date" name="birthday" value="${esc(v.birthday||'')}" max="${today()}"></label></div>
+      <datalist id="schoolList">${[...new Set(S.students.map(x=>String(x.school||'').trim()).filter(Boolean))].sort().map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
       <label class="field"><span>Usual location</span><input class="input" name="location" value="${esc(v.location)}" placeholder="e.g. Tampines home, Online"></label></div>
     <div class="form-card"><div class="fc-title">${I.wa} Parent</div>
       <label class="field"><span>How you address them</span><input class="input" name="parentName" value="${esc(v.parentName)}" placeholder="e.g. Mdm Siti"></label>
@@ -1213,7 +1224,7 @@ function studentForm(id){
       : `Example: ${MONL[+m.slice(5)-1]} fees are due on ${day} ${MONL[+(when==='next'?addMonths(m,1):m).slice(5)-1]}.${day>28?' In shorter months, the last day of the month is used.':''}`; };
   sf.addEventListener('input', hint); sf.addEventListener('change', hint); hint();
   sf.addEventListener('submit', e=>{ e.preventDefault(); const fd=new FormData(e.target);
-    const d = { pay: { type: fd.get('payType')||'day', day: Math.min(31,Math.max(1,+fd.get('payDay')||1)), when: fd.get('payWhen')||'same' } }; ['name','school','location','parentName','parentPhone','rateType'].forEach(k=>d[k]=(fd.get(k)||'').trim());
+    const d = { pay: { type: fd.get('payType')||'day', day: Math.min(31,Math.max(1,+fd.get('payDay')||1)), when: fd.get('payWhen')||'same' } }; ['name','school','birthday','location','parentName','parentPhone','rateType'].forEach(k=>d[k]=(fd.get(k)||'').trim());
     d.level = fd.get('level')==='__other' ? String(fd.get('levelOther')||'').trim() : String(fd.get('level')||'').trim();
     if(!d.level){ toast('Choose a level'); return; }
     d.stream = isSec(d.level) ? (fd.get('stream')||'G3') : '';
@@ -1234,8 +1245,8 @@ function studentSheet(id){
     const all = lessonsFor(id); const up = all.filter(l=>l.date>=t && l.status!=='cancelled').slice(0,4);
     const past = all.filter(l=>l.date<=t && l.status==='done').reverse().slice(0,6);
     const months = [0,-1,-2].map(n=>addMonths(ym(t),n));
-    let h = `<div class="s-hero" style="--c:${c}"><div style="display:flex;gap:14px;align-items:center">${avatar(s,'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(s.name)}</h2><div style="opacity:.9">${esc([levelLabel(s),subjectsLabel(s)].filter(Boolean).join(' '))}${s.school?', '+esc(s.school):''}</div></div></div>
-      <div class="kv" style="margin-top:14px">${s.source==='agency'&&S.settings.agencyOn!==false?`<span>${I.users}Through ${esc(s.agency||'an agency')}${s.trialOutcome==='stopped'?', stopped after the trial':s.commLessons?`, first ${s.commLessons} lesson${s.commLessons>1?'s':''} are commission`:''}</span>`:''}${s.parentName||s.parentPhone?`<span>${I.phone}${esc([s.parentName,s.parentPhone].filter(Boolean).join(', '))}</span>`:''}${s.location?`<span>${I.pin}${esc(s.location)}</span>`:''}${s.rate?`<span>${I.money}${money(s.rate)} per ${s.rateType==='month'?'month':'hour'}, paid ${esc(planLabel(s))}</span>`:''}</div></div>
+    let h = `<div class="s-hero" style="--c:${c}"><div style="display:flex;gap:14px;align-items:center">${avatar(s,'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(s.name)}</h2><div style="opacity:.9">${esc([levelLabel(s),subjectsLabel(s)].filter(Boolean).join(' '))}</div></div></div>
+      <div class="kv" style="margin-top:14px">${s.school?`<span>${I.book}${esc(s.school)}</span>`:''}${(()=>{ const b=birthdayInfo(s); if(!b) return ''; return `<span>${I.cake}${b.age!==null?`Age ${b.age}, birthday`:'Birthday'} ${esc(b.label)}${b.days===0?', today':b.days===1?', tomorrow':b.days<=14?`, in ${b.days} days`:''}</span>`; })()}${s.source==='agency'&&S.settings.agencyOn!==false?`<span>${I.users}Through ${esc(s.agency||'an agency')}${s.trialOutcome==='stopped'?', stopped after the trial':s.commLessons?`, first ${s.commLessons} lesson${s.commLessons>1?'s':''} are commission`:''}</span>`:''}${s.parentName||s.parentPhone?`<span>${I.phone}${esc([s.parentName,s.parentPhone].filter(Boolean).join(', '))}</span>`:''}${s.location?`<span>${I.pin}${esc(s.location)}</span>`:''}${s.rate?`<span>${I.money}${money(s.rate)} per ${s.rateType==='month'?'month':'hour'}, paid ${esc(planLabel(s))}</span>`:''}</div></div>
       <div class="tiles"><button class="tile wa" data-act="waBlank" data-id="${s.id}">${I.wa}WhatsApp</button><button class="tile" data-act="newLesson" data-sid="${s.id}">${I.cal}Schedule</button><button class="tile" data-act="payStudent" data-id="${s.id}">${I.money}Fees</button><button class="tile" data-act="editStudent" data-id="${s.id}">${I.edit}Edit</button></div>
       <span class="label">Currently learning</span>
       <textarea class="input" rows="2" data-sbind="${s.id}.learning" placeholder="e.g. Multiplication tables; building the model drawing habit">${esc(s.learning)}</textarea>
@@ -1702,6 +1713,9 @@ const ACT = {
   toggleAiAuto: () => { S.settings.aiAuto = S.settings.aiAuto===false; save(); render(); },
   testAI: async () => { toast('Testing…'); try{ const r = await aiComplete('Reply with exactly: OK', 'Test', {max:20}); toast(/ok/i.test(r)?`${aiName()} is connected`:`${aiName()} replied: ${r.slice(0,40)}`); }catch(e){ toast(e.message||String(e)); } },
   waFee: d => { const s=stu(d.id); openWA(s.parentPhone, feeReminder(s, d.m)); (s.reminded=s.reminded||{})[d.m]=today(); save(); setTimeout(refresh,400); },
+  waBirthday: d => { const s=stu(d.id), b=birthdayInfo(s), first=s.name.split(' ')[0]; const n=b&&b.turns>0&&b.turns<100?b.turns:0;
+    const ord = n ? n+(n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'})[n%10]||'th')+' ' : '';
+    openWA(s.parentPhone, `Hi${s.parentName?' '+s.parentName:''}, wishing ${first} a very happy ${ord}birthday${b&&b.days>0?' in advance':''}! 🎂 Hope ${first} has a wonderful day.`); },
   waBlank: d => { const s=stu(d.id); openWA(s.parentPhone, s.parentName?`Hi ${s.parentName}, `:'Hi, '); },
   att: d => { const l=lessonById(d.id); l.attendance=l.attendance||{}; l.attendance[d.sid] = l.attendance[d.sid]===d.v ? undefined : d.v; save(); refresh(); },
   complete: d => { const l=lessonById(d.id); l.studentIds.forEach(id=>{ if(!l.attendance?.[id]) (l.attendance=l.attendance||{})[id]='present'; }); l.status='done'; save(); refresh();
