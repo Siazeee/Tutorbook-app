@@ -386,6 +386,7 @@ try { S = JSON.parse(localStorage.getItem(KEY)) || DEFAULT(); } catch(e){ S = DE
 S.settings = Object.assign(DEFAULT().settings, S.settings||{});
 ['students','lessons','payments'].forEach(k=>{ if(!Array.isArray(S[k])) S[k]=[]; });
 S.students.forEach(s=>{ if(s.rateType!=='month') s.rateType='hour'; });
+if(!S.settings.aheadFix){ try{ S.lessons.filter(l=>l.status!=='done' && (l.ahead||'').trim() && l.studentIds.length===1).forEach(l=>{ const prev=S.lessons.filter(x=>x.id!==l.id && x.studentIds.length===1 && x.studentIds[0]===l.studentIds[0] && (x.date+x.start)<(l.date+l.start) && (x.ahead||'').trim()).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).pop(); if(prev && prev.ahead.trim()===l.ahead.trim()) l.ahead=''; }); }catch(e){} S.settings.aheadFix=true; }
 if(!S.settings.improveFix){ try{ S.lessons.filter(l=>l.status!=='done' && (l.improve||'').trim() && l.studentIds.length===1).forEach(l=>{ const prev=S.lessons.filter(x=>x.id!==l.id && x.studentIds.length===1 && x.studentIds[0]===l.studentIds[0] && (x.date+x.start)<(l.date+l.start) && (x.improve||'').trim()).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).pop(); if(prev && prev.improve.trim()===l.improve.trim()) l.improve=''; }); }catch(e){} S.settings.improveFix=true; }
 if(!S.settings.aiProvider) S.settings.aiProvider = S.settings.engine==='llm' ? 'webllm' : 'none';
 if(!S.settings.reportMigrated){ S.settings.tone='report'; S.settings.reportMigrated=true; }
@@ -796,7 +797,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.0, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 2.1, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -846,10 +847,15 @@ function pickPay(){
 
 /* Lesson detail */
 const prevNote = (l, k) => l.studentIds.length===1 ? lessonsFor(l.studentIds[0]).filter(x=>x.id!==l.id && (x.date+x.start)<(l.date+l.start) && (x[k]||'').trim()).pop() : null;
+function reuseOffer(l, k){
+  if((l[k]||'').trim()) return '';
+  const pv = prevNote(l, k); if(!pv) return '';
+  const t = pv[k].trim().replace(/\s*\n\s*/g,'; ');
+  return `<button type="button" class="hint" style="display:block;width:100%;text-align:left;margin:-4px 4px 14px;color:var(--gold)" data-act="usePrev" data-id="${l.id}" data-k="${k}">↺ Use last lesson’s (${esc(fmtDate(pv.date))}): “${esc(t.length>70?t.slice(0,70)+'…':t)}”</button>`;
+}
 function carryForward(l){
   let ch=false;
-  if(l.improve===undefined){ l.improve=''; ch=true; }
-  ['ahead'].forEach(k=>{ if(l[k]===undefined){ const prev = l.studentIds.length===1 ? lessonsFor(l.studentIds[0]).filter(x=>x.id!==l.id && (x.date+x.start)<(l.date+l.start) && x[k]).pop() : null; l[k]=prev?prev[k]:''; ch=true; } });
+  ['improve','ahead'].forEach(k=>{ if(l[k]===undefined){ l[k]=''; ch=true; } });
   if(ch) save();
 }
 function lessonSheet(id){
@@ -871,10 +877,11 @@ function lessonSheet(id){
         <div class="form-card">
         <label class="field"><span>Lesson summary</span><textarea class="input" rows="4" data-bind="${l.id}.covered" placeholder="Multiplication tables: completed the 3x and 4x tests with full marks&#10;Homework review: went through her corrections&#10;Model drawing: practised drawing models in class">${esc(l.covered)}</textarea></label>
         <label class="field"><span>Areas for improvement</span><textarea class="input" rows="2" data-bind="${l.id}.improve" placeholder="e.g. Draw a model for every problem sum">${esc(l.improve)}</textarea></label>
-        ${!(l.improve||'').trim() && prevNote(l,'improve') ? (()=>{ const pv=prevNote(l,'improve'); const t=pv.improve.trim().replace(/\s*\n\s*/g,'; '); return `<button type="button" class="hint" style="display:block;width:100%;text-align:left;margin:-4px 4px 14px;color:var(--gold)" data-act="usePrevImprove" data-id="${l.id}">↺ Use last lesson’s (${esc(fmtDate(pv.date))}): “${esc(t.length>70?t.slice(0,70)+'…':t)}”</button>`; })() : ''}
+        ${reuseOffer(l,'improve')}
         <label class="field"><span>Homework</span><textarea class="input" rows="2" data-bind="${l.id}.homework" placeholder="e.g. Assessment book p. 34–36">${esc(l.homework)}</textarea></label>
         <label class="field"><span>Plan for the next lesson</span><textarea class="input" rows="2" data-bind="${l.id}.next" placeholder="e.g. Continue testing 3x and 4x tables">${esc(l.next)}</textarea></label>
-        <label class="field"><span>Looking ahead <small class="muted">(carries over)</small></span><textarea class="input" rows="2" data-bind="${l.id}.ahead" placeholder="e.g. Fractions after Multiplication and Division">${esc(l.ahead)}</textarea></label>
+        <label class="field"><span>Looking ahead</span><textarea class="input" rows="2" data-bind="${l.id}.ahead" placeholder="e.g. Fractions after Multiplication and Division">${esc(l.ahead)}</textarea></label>
+        ${reuseOffer(l,'ahead')}
         <label class="field"><span>Private remarks <small class="muted">(e.g. exam, payment, reschedule)</small></span><textarea class="input" rows="2" data-bind="${l.id}.remarks" placeholder="Only shared if you choose to include it">${esc(l.remarks)}</textarea></label></div>`;
       const sentAll = stus.length && stus.every(s=>!needsUpdate({...l,status:'done'}, s.id));
       h += `<div class="step"><span class="num ${sentAll&&l.status==='done'?'done':''}">${sentAll&&l.status==='done'?'✓':'3'}</span><h3>Parent update</h3></div><div class="card">${stus.map(s=>{const sent=(l.sent||{})[s.id]; const ids=`data-id="${l.id}" data-sid="${s.id}"`;
@@ -1484,7 +1491,7 @@ const ACT = {
   att: d => { const l=lessonById(d.id); l.attendance=l.attendance||{}; l.attendance[d.sid] = l.attendance[d.sid]===d.v ? undefined : d.v; save(); refresh(); },
   complete: d => { const l=lessonById(d.id); l.studentIds.forEach(id=>{ if(!l.attendance?.[id]) (l.attendance=l.attendance||{})[id]='present'; }); l.status='done'; save(); refresh();
     if(l.studentIds.length===1 && needsUpdate(l, l.studentIds[0]) && S.settings.openUpdateAfter!==false) composeSheet(l.id, l.studentIds[0]); else toast('Lesson completed'); },
-  usePrevImprove: d => { const l=lessonById(d.id); const pv=prevNote(l,'improve'); if(pv){ l.improve=pv.improve; save(); refresh(); toast('Copied from last lesson'); } },
+  usePrev: d => { const l=lessonById(d.id); const pv=prevNote(l,d.k); if(pv){ l[d.k]=pv[d.k]; save(); refresh(); toast('Copied from last lesson'); } },
   skipUpdate: d => { const l=lessonById(d.id); l.sent=l.sent||{}; (d.sid?[d.sid]:l.studentIds).forEach(id=>{ if(!l.sent[id]) l.sent[id]='skipped'; }); save(); refresh(); toast('Update skipped'); },
   unskipUpdate: d => { const l=lessonById(d.id); Object.keys(l.sent||{}).forEach(id=>{ if(l.sent[id]==='skipped' && (!d.sid || d.sid===id)) delete l.sent[id]; }); save(); refresh(); },
   setStatus: async d => { const l=lessonById(d.id); if(d.v==='cancelled' && !(await ask('Cancel this lesson? It stays in your calendar, crossed out, and isn’t charged.','Cancel lesson','danger'))) return; l.status=d.v; save(); refresh(); toast(d.v==='cancelled'?'Lesson cancelled':'Lesson updated'); },
