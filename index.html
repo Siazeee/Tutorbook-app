@@ -461,9 +461,12 @@ html[data-theme="light"] .cta.wa, html[data-theme="light"] .btn.wa{color:#fff}
 "use strict";
 /* ---------- Storage ---------- */
 /* Tutorbook build settings. Fill in firebase when the project is ready; inviteOnly locks the app to access-code holders. */
-const TB = Object.assign({ firebase: null, inviteOnly: false, contact: '', url: 'https://siazeee.github.io/Tutorbook-app/' }, window.__TB || {});
+const TB = Object.assign({
+  firebase: { apiKey: "AIzaSyAYbUZSV8aXIXpGxF93bMuftVKWVTv3OOM", authDomain: "tutorbook-16nxn.firebaseapp.com", projectId: "tutorbook-16nxn", storageBucket: "tutorbook-16nxn.firebasestorage.app", messagingSenderId: "102518480768", appId: "1:102518480768:web:1d991cc057150d73886b65" },
+  inviteOnly: true, contact: 'Ask the tutor who invited you for a code.', url: 'https://siazeee.github.io/Tutorbook-app/', home: 'siazeee.github.io'
+}, window.__TB || {});
 const Access = { admin:false, busy:false, msg:'', codes:null, lics:null };
-const gateOn = () => !!TB.inviteOnly;
+const gateOn = () => !!TB.inviteOnly && (!TB.home || location.hostname===TB.home || !!window.__TB);
 const licOK = () => { const L=S.license; return Access.admin || !!(L && L.expires > Date.now()); };
 const KEY = 'tutorbook.v1';
 const DEFAULT = () => ({
@@ -982,7 +985,7 @@ SCREENS.settings = () => {
     <button class="set-row" style="width:100%" data-act="exportIcs"><span class="ic mint">${I.cal}</span><div style="flex:1;text-align:left"><b>Export to Apple Calendar</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="loadSample"><span class="ic amber">${I.spark}</span><div style="flex:1;text-align:left"><b>Add sample data</b></div>${I.chev}</button>
     <button class="set-row" style="width:100%" data-act="wipe"><span class="ic coral">${I.trash}</span><div style="flex:1;text-align:left;color:var(--coral)"><b>Erase everything</b></div></button></div>
-  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.4, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
+  <p class="muted small" style="text-align:center;margin-top:18px">Tutorbook 3.5, ${S.students.length} students, ${S.lessons.length} lessons</p>`;
 };
 
 /* ---------- Sheets ---------- */
@@ -1298,6 +1301,7 @@ function lockScreen(){ const u=Cloud.user, L=S.license, expired = L && L.expires
     <div class="lock-mark">${I.book}</div><h1>Tutorbook</h1>
     <p class="sub" style="margin:6px 0 22px">${expired?`Your access ended on ${esc(fmtDate(ds(new Date(L.expires))))}. Enter a new access code to continue.`:'Tutorbook is invite-only while we test it. Sign in, then enter the access code you were given.'}</p>
     <div class="lock-step ${u?'done':''}"><span class="num">${u?'✓':'1'}</span><div class="grow"><b>${u?`Signed in as ${esc(u.email)}`:'Sign in with Google'}</b>${u?`<button class="textlink quiet" data-act="cloudSwitchUser" style="margin-top:6px">Use another account</button>`:''}</div></div>
+    ${u?`<p class="hint" style="margin:-2px 4px 12px 40px">Account ID: <span style="user-select:all;font-family:ui-monospace,monospace;word-break:break-all">${esc(u.uid)}</span> <button class="textlink quiet" data-act="copyUid">Copy</button> <button class="textlink quiet" data-act="recheckAccess">Check again</button></p>`:''}
     ${u?'':`<button class="btn block" data-act="cloudSignIn" style="margin:4px 0 18px">${I.users} Sign in with Google</button>`}
     <div class="lock-step ${u?'':'off'}"><span class="num">2</span><div class="grow"><b>Enter your access code</b></div></div>
     <form id="codeForm" style="margin-top:8px"><input class="input" name="code" placeholder="TB-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" ${u?'':'disabled'} style="text-align:center;letter-spacing:.12em;font-weight:700;font-size:18px">
@@ -2212,6 +2216,7 @@ const ACT = {
   cloudSignIn: async () => { Cloud.msg=''; try{ const ad=await cloudInit(); await ad.signIn(); }catch(e){ cStatus(String(e.message||e).replace(/^Firebase:\s*/,'')); toast('Sign-in didn’t finish'); } },
   cloudSignOut: async () => { if(!(await ask('Sign out of your Tutorbook account on this phone? Your data stays on this phone and online.','Sign out'))) return; try{ await Cloud.ad.signOut(); }catch(e){} Cloud.user=null; S.cloud={h:{},rel:{},rh:{}}; S.lessons=S.lessons.filter(l=>!l.share); Cloud.msg=''; cSave(); render(); toast('Signed out'); },
   cloudSyncNow: () => cloudSync('manual'),
+  recheckAccess: async () => { await refreshAccess(); render(); if(licOK()){ toast('Welcome'); cloudSync('auto'); } else toast('No access yet for this account'); },
   copyUid: async () => { try{ await navigator.clipboard.writeText(Cloud.user.uid); toast('Account ID copied'); }catch(e){ toast(Cloud.user.uid); } },
   cloudSwitchUser: async () => { try{ await Cloud.ad.signOut(); }catch(e){} Cloud.user=null; S.license=null; Access.admin=false; S.cloud={h:{},rel:{},rh:{}}; cSave(); render(); ACT.cloudSignIn(); },
   adminLoad: async () => { try{ const [c,l]=await Promise.all([Cloud.ad.listCodes(), Cloud.ad.listLicenses()]); Access.codes=c; Access.lics=l; render(); }catch(e){ toast('Couldn’t load: '+String(e.message||e).replace(/^Firebase:\s*/,'')); } },
